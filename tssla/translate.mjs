@@ -5,8 +5,10 @@
 //   6-1b bigint = source-level loud rejection (UNSUPPORTED_BIGINT)
 //   6-2  null/undefined = ptr 0 sentinel + union absorption; checker layer
 //        keeps null/undefined distinct (here: distinct static types)
-//   6-3  exceptions = C_hybrid panic+try; string-message surface undecided
-//        and NOT implemented in batch 1 (throw -> UNSUPPORTED_ERROR_MESSAGE)
+//   6-3  exceptions = C_hybrid panic+try; batch 2 implements numeric throw
+//        + try/catch/finally (payload = JS number carried in the rt exception
+//        slot, observed at call/commit boundaries); string-message throws
+//        stay rejected (UNSUPPORTED_ERROR_MESSAGE)
 //   6-4  classes = contract/vtable direct translation
 //   6-5  string = Utf8 (UTF-16 divergences recorded in DIVERGENCES)
 //   6-6  arrays/objects = header-len layout
@@ -188,8 +190,40 @@ export function rejectScan(program, fileCtx) {
         else if (n.generator) add(n, 'UNSUPPORTED_GENERATOR', 'generator (B class: state-machine lowering not in batch 1)');
         else if (n.async) add(n, 'UNSUPPORTED_ASYNC', 'async function (B class: executor lowering not in batch 1)');
         break;
-      case 'ThrowStatement': add(n, 'UNSUPPORTED_ERROR_MESSAGE', 'throw: string-message surface undecided (6-3)'); break;
+      case 'ThrowStatement': {
+        // 6-3 C_hybrid (batch 2): numeric throws are implemented; only the
+        // string-message shapes stay rejected here (statically decidable
+        // ones — a string-typed variable throw is rejected at codegen by
+        // type). `throw new Error(...)` must be caught here so the code
+        // stays UNSUPPORTED_ERROR_MESSAGE even though the catch body of a
+        // surrounding try is generated before the throwing function body.
+        const a = n.argument;
+        if (a && a.type === 'NewExpression' && isId(a.callee, 'Error'))
+          add(n, 'UNSUPPORTED_ERROR_MESSAGE', 'throw new Error: string-message surface undecided (6-3)');
+        else if (a && a.type === 'Literal' && typeof a.value === 'string')
+          add(n, 'UNSUPPORTED_ERROR_MESSAGE', 'throw string literal (6-3)');
+        else if (a && a.type === 'TemplateLiteral')
+          add(n, 'UNSUPPORTED_ERROR_MESSAGE', 'throw template string (6-3)');
+        break;
+      }
+      case 'Literal':
+        if (n.regex) add(n, 'UNSUPPORTED_REGEXP', 'RegExp literal (B class: no regexp engine yet)');
+        break;
+      case 'MemberExpression': {
+        const chain = chainNames(n);
+        if (chain && chain[0] === 'Intl') add(n, 'UNSUPPORTED_INTL', 'Intl.* (B class: no Intl helpers yet)');
+        break;
+      }
+      case 'ObjectExpression':
+        for (const p of n.properties) {
+          if (p.type === 'Property' && !p.computed) {
+            const kn = p.key && (p.key.name || (p.key.type === 'Literal' ? p.key.value : null));
+            if (kn === '__proto__') add(n, 'UNSUPPORTED_PROTO_MUTATION', '__proto__ key in object literal');
+          }
+        }
+        break;
       case 'CallExpression':
+        if (isId(n.callee, 'RegExp')) add(n, 'UNSUPPORTED_REGEXP', 'RegExp() (B class: no regexp engine yet)');
         if (isId(n.callee, 'eval')) add(n, 'UNSUPPORTED_EVAL', 'eval()');
         if (isId(n.callee, 'BigInt')) add(n, 'UNSUPPORTED_BIGINT', 'BigInt() call (6-1b)');
         if (n.callee.type === 'MemberExpression') {
@@ -203,6 +237,7 @@ export function rejectScan(program, fileCtx) {
         if (isId(n.callee, 'Proxy')) add(n, 'UNSUPPORTED_REFLECT_META', 'Proxy');
         break;
       case 'NewExpression':
+        if (isId(n.callee, 'RegExp')) add(n, 'UNSUPPORTED_REGEXP', 'new RegExp (B class: no regexp engine yet)');
         if (isId(n.callee, 'Function')) add(n, 'UNSUPPORTED_DYNAMIC_EXEC', 'new Function()');
         if (isId(n.callee, 'Proxy')) add(n, 'UNSUPPORTED_REFLECT_META', 'new Proxy()');
         if (isId(n.callee, 'Map') || isId(n.callee, 'Set') || isId(n.callee, 'WeakMap') || isId(n.callee, 'WeakSet'))
@@ -766,8 +801,29 @@ export class Fn {
   br(cond, l1, l2) { this.dropAt(l1, cond); this.dropAt(l2, cond); this.ins('br ' + cond + ' -> ' + l1 + ', ' + l2); this.terminated = true; }
   ret(reg) { this.ins(reg ? 'return ' + reg : 'return'); this.terminated = true; }
   render() {
+    // Prune blocks unreachable from the entry block. The SA referee
+    // analyzes a dead block against its physical predecessor's exit state,
+    // so a dead continuation block after a return-with-drops (e.g. a try
+    // whose try and catch both return) reads as UseAfterMove on params.
+    const byName = new Map(this.blocks.map(b => [b.name, b]));
+    const reach = new Set();
+    const queue = this.blocks.length ? [this.blocks[0].name] : [];
+    while (queue.length) {
+      const n = queue.pop();
+      if (reach.has(n) || !byName.has(n)) continue;
+      reach.add(n);
+      for (const l of byName.get(n).lines) {
+        const t = l.trim();
+        if (t.startsWith('jmp ')) queue.push(t.split(/\s+/)[1]);
+        else if (t.startsWith('br ')) {
+          const m = /->\s*([\w]+),\s*([\w]+)/.exec(t);
+          if (m) { queue.push(m[1]); queue.push(m[2]); }
+        }
+      }
+    }
     let out = '@' + this.name + '(' + this.saParams.join(', ') + ') -> ' + this.saRet + ':\n';
     for (const b of this.blocks) {
+      if (!reach.has(b.name)) continue;
       out += b.name + ':\n';
       for (const l of b.lines) out += l + '\n';
     }
@@ -797,6 +853,7 @@ export function saTy(t) {
     default: return 'ptr';
   }
 }
+export function saTyVal(t) { return t && t.k === 'opt' ? saTy(t.inner) : saTy(t); }
 // undefined sentinel bits for numeric slots (quiet NaN, payload 1)
 export const UNDEF_NUM_BITS = '9221120237041090561';
 
@@ -936,6 +993,481 @@ L_ENTRY:
     !a
     !b
     return s
+
+@__ts_str_empty() -> ptr:
+L_ENTRY:
+    s = alloc 8
+    store s+0, 0 as u64
+    return s
+
+@__ts_str_lower(s: ptr) -> ptr:
+L_ENTRY:
+    n = load s+0 as u64
+    nb = add n, 8
+    out = alloc nb
+    !nb
+    store out+0, n as u64
+    i_slot = stack_alloc 8
+    store i_slot+0, 0 as u64
+    jmp L_C
+L_C:
+    i = load i_slot+0 as u64
+    done = uge i, n
+    br done -> L_E, L_B
+L_B:
+    !done
+    src = ptr_add s, 8
+    src2 = ptr_add src, i
+    !src
+    b = load src2+0 as u8
+    !src2
+    lo = uge b, 65
+    br lo -> L_T1, L_W
+L_T1:
+    !lo
+    hi = ule b, 90
+    br hi -> L_UP, L_W2
+L_UP:
+    !hi
+    b2 = add b, 32
+    !b
+    jmp L_ST
+L_W:
+    !lo
+    b2 = add b, 0
+    !b
+    jmp L_ST
+L_W2:
+    !hi
+    b2 = add b, 0
+    !b
+    jmp L_ST
+L_ST:
+    dst = ptr_add out, 8
+    dst2 = ptr_add dst, i
+    !dst
+    store dst2+0, b2 as u8
+    !dst2
+    !b2
+    nx = add i, 1
+    store i_slot+0, nx as u64
+    !nx
+    !i
+    jmp L_C
+L_E:
+    !done
+    !i
+    !n
+    !s
+    return out
+
+@__ts_str_indexof_from(s: ptr, sub: ptr, from: i64) -> i64:
+L_ENTRY:
+    ls = load s+0 as u64
+    lsub = load sub+0 as u64
+    neg = slt from, 0
+    br neg -> L_Z, L_K
+L_Z:
+    !neg
+    !from
+    st = 0
+    jmp L_IN
+L_K:
+    !neg
+    st = zext from as u64
+    !from
+    jmp L_IN
+L_IN:
+    i_slot = stack_alloc 8
+    store i_slot+0, st as u64
+    !st
+    res_slot = stack_alloc 8
+    store res_slot+0, -1 as i64
+    empty = eq lsub, 0
+    br empty -> L_EM, L_C0
+L_C0:
+    !empty
+    jmp L_C
+L_EM:
+    !empty
+    i0 = load i_slot+0 as u64
+    big = ugt i0, ls
+    br big -> L_EMB, L_EMK
+L_EMB:
+    !big
+    r0 = sext ls as i64
+    store res_slot+0, r0 as i64
+    !r0
+    !i0
+    jmp L_DONE2
+L_EMK:
+    !big
+    r0b = sext i0 as i64
+    store res_slot+0, r0b as i64
+    !r0b
+    !i0
+    jmp L_DONE2
+L_C:
+    i = load i_slot+0 as u64
+    lim = add i, lsub
+    ok = ule lim, ls
+    !lim
+    br ok -> L_TRY, L_DONE0
+L_TRY:
+    !ok
+    off = ptr_add s, 8
+    win = ptr_add off, i
+    !off
+    eqr = call @__ts_mem_eq(win, sub, lsub)
+    !win
+    br eqr -> L_FOUND, L_NEXT
+L_FOUND:
+    !eqr
+    is = sext i as i64
+    store res_slot+0, is as i64
+    !is
+    jmp L_DONE
+L_NEXT:
+    !eqr
+    nx = add i, 1
+    store i_slot+0, nx as u64
+    !nx
+    !i
+    jmp L_C
+L_DONE0:
+    !ok
+    jmp L_DONE
+L_DONE:
+    !i
+    r = load res_slot+0 as i64
+    !ls
+    !lsub
+    !s
+    !sub
+    return r
+L_DONE2:
+    r9 = load res_slot+0 as i64
+    !ls
+    !lsub
+    !s
+    !sub
+    return r9
+
+@__ts_str_lastindexof(s: ptr, sub: ptr) -> i64:
+L_ENTRY:
+    ls = load s+0 as u64
+    lsub = load sub+0 as u64
+    i_slot = stack_alloc 8
+    st = sub ls, lsub
+    store i_slot+0, st as u64
+    !st
+    res_slot = stack_alloc 8
+    store res_slot+0, -1 as i64
+    empty = eq lsub, 0
+    br empty -> L_EM, L_C0
+L_C0:
+    !empty
+    jmp L_C
+L_EM:
+    !empty
+    r0 = sext ls as i64
+    store res_slot+0, r0 as i64
+    !r0
+    jmp L_DONE2
+L_C:
+    i = load i_slot+0 as u64
+    is = sext i as i64
+    neg = slt is, 0
+    !is
+    br neg -> L_DONE0, L_TRY
+L_TRY:
+    !neg
+    off = ptr_add s, 8
+    win = ptr_add off, i
+    !off
+    eqr = call @__ts_mem_eq(win, sub, lsub)
+    !win
+    br eqr -> L_FOUND, L_NEXT
+L_FOUND:
+    !eqr
+    is2 = sext i as i64
+    store res_slot+0, is2 as i64
+    !is2
+    jmp L_DONE
+L_NEXT:
+    !eqr
+    nx = sub i, 1
+    store i_slot+0, nx as u64
+    !nx
+    !i
+    jmp L_C
+L_DONE0:
+    !neg
+    jmp L_DONE
+L_DONE:
+    !i
+    r = load res_slot+0 as i64
+    !ls
+    !lsub
+    !s
+    !sub
+    return r
+L_DONE2:
+    r2 = load res_slot+0 as i64
+    !ls
+    !lsub
+    !s
+    !sub
+    return r2
+
+@__ts_str_trim(s: ptr) -> ptr:
+L_ENTRY:
+    n = load s+0 as u64
+    lo_slot = stack_alloc 8
+    store lo_slot+0, 0 as u64
+    jmp L_C1
+L_C1:
+    lo = load lo_slot+0 as u64
+    ge = uge lo, n
+    br ge -> L_D1, L_B1
+L_B1:
+    !ge
+    p = ptr_add s, 8
+    p2 = ptr_add p, lo
+    !p
+    b = load p2+0 as u8
+    !p2
+    ws = ule b, 32
+    !b
+    br ws -> L_I1, L_D1B
+L_I1:
+    !ws
+    nx = add lo, 1
+    store lo_slot+0, nx as u64
+    !nx
+    !lo
+    jmp L_C1
+L_D1B:
+    !ws
+    jmp L_D1X
+L_D1:
+    !ge
+    jmp L_D1X
+L_D1X:
+    !lo
+    hi_slot = stack_alloc 8
+    st0 = add n, 0
+    store hi_slot+0, st0 as u64
+    !st0
+    jmp L_C2
+L_C2:
+    hi = load hi_slot+0 as u64
+    lo2 = load lo_slot+0 as u64
+    le = ule hi, lo2
+    !lo2
+    br le -> L_D2, L_B2
+L_B2:
+    !le
+    hm = sub hi, 1
+    p3 = ptr_add s, 8
+    p4 = ptr_add p3, hm
+    !p3
+    !hm
+    b2 = load p4+0 as u8
+    !p4
+    ws2 = ule b2, 32
+    !b2
+    br ws2 -> L_I2, L_D2B
+L_I2:
+    !ws2
+    nx2 = sub hi, 1
+    store hi_slot+0, nx2 as u64
+    !nx2
+    !hi
+    jmp L_C2
+L_D2B:
+    !ws2
+    jmp L_D2X
+L_D2:
+    !le
+    jmp L_D2X
+L_D2X:
+    !hi
+    lo3 = load lo_slot+0 as u64
+    hi3 = load hi_slot+0 as u64
+    lo4 = sext lo3 as i64
+    !lo3
+    hi4 = sext hi3 as i64
+    !hi3
+    r = call @__ts_str_slice(s, lo4, hi4)
+    !lo4
+    !hi4
+    !n
+    !s
+    return r
+
+@__ts_str_repeat(s: ptr, n: i64) -> ptr:
+L_ENTRY:
+    acc_slot = stack_alloc 8
+    e = call @__ts_str_empty()
+    store acc_slot+0, e as ptr
+    !e
+    i_slot = stack_alloc 8
+    store i_slot+0, 0 as i64
+    jmp L_C
+L_C:
+    i = load i_slot+0 as i64
+    done = sge i, n
+    br done -> L_E, L_B
+L_B:
+    !done
+    acc = load acc_slot+0 as ptr
+    na = call @__ts_str_concat(acc, s)
+    !acc
+    store acc_slot+0, na as ptr
+    !na
+    nx = add i, 1
+    store i_slot+0, nx as i64
+    !nx
+    !i
+    jmp L_C
+L_E:
+    !done
+    !i
+    out = load acc_slot+0 as ptr
+    !n
+    !s
+    return out
+
+@__ts_str_codeat(s: ptr, i: i64) -> i64:
+L_ENTRY:
+    n = load s+0 as u64
+    neg = slt i, 0
+    br neg -> L_O, L_G
+L_G:
+    !neg
+    iu = zext i as u64
+    oob = uge iu, n
+    !iu
+    br oob -> L_O2, L_B
+L_B:
+    !oob
+    p = ptr_add s, 8
+    iu2 = zext i as u64
+    !i
+    p2 = ptr_add p, iu2
+    !p
+    !iu2
+    b = load p2+0 as u8
+    !p2
+    r = zext b as i64
+    !b
+    !n
+    !s
+    return r
+L_O:
+    !neg
+    !i
+    !n
+    !s
+    return -1
+L_O2:
+    !oob
+    !i
+    !n
+    !s
+    return -1
+
+@__ts_str_substring(s: ptr, a: i64, b: i64) -> ptr:
+L_ENTRY:
+    n = load s+0 as u64
+    a_slot = stack_alloc 8
+    store a_slot+0, a as i64
+    !a
+    b_slot = stack_alloc 8
+    store b_slot+0, b as i64
+    !b
+    av = load a_slot+0 as i64
+    neg1 = slt av, 0
+    br neg1 -> L_Z1, L_K1
+L_Z1:
+    !neg1
+    store a_slot+0, 0 as i64
+    !av
+    jmp L_K1X
+L_K1:
+    !neg1
+    au = zext av as u64
+    big1 = ugt au, n
+    !au
+    br big1 -> L_M1, L_K1X2
+L_M1:
+    !big1
+    mx = sext n as i64
+    store a_slot+0, mx as i64
+    !mx
+    !av
+    jmp L_K2
+L_K1X:
+    jmp L_K2
+L_K1X2:
+    !big1
+    !av
+    jmp L_K2
+L_K2:
+    bv = load b_slot+0 as i64
+    neg2 = slt bv, 0
+    br neg2 -> L_Z2, L_K3
+L_Z2:
+    !neg2
+    store b_slot+0, 0 as i64
+    !bv
+    jmp L_K3X
+L_K3:
+    !neg2
+    bu = zext bv as u64
+    big2 = ugt bu, n
+    !bu
+    br big2 -> L_M2, L_K3X2
+L_M2:
+    !big2
+    mx2 = sext n as i64
+    store b_slot+0, mx2 as i64
+    !mx2
+    !bv
+    jmp L_K4
+L_K3X:
+    jmp L_K4
+L_K3X2:
+    !big2
+    !bv
+    jmp L_K4
+L_K4:
+    fa = load a_slot+0 as i64
+    fb = load b_slot+0 as i64
+    swap = sgt fa, fb
+    br swap -> L_SW, L_GO
+L_SW:
+    !swap
+    store a_slot+0, fb as i64
+    store b_slot+0, fa as i64
+    !fa
+    !fb
+    jmp L_GO2
+L_GO:
+    !swap
+    !fa
+    !fb
+    jmp L_GO2
+L_GO2:
+    fa2 = load a_slot+0 as i64
+    fb2 = load b_slot+0 as i64
+    r = call @__ts_str_slice(s, fa2, fb2)
+    !fa2
+    !fb2
+    !n
+    !s
+    return r
 
 @__ts_str_eq(a: ptr, b: ptr) -> i64:
 L_ENTRY:
@@ -1653,14 +2185,14 @@ L_ALLOC:
     !esz
     na = alloc tot
     !tot
-    store na+0, len as u64
-    store na+8, nc2 as u64
-    !nc2
     used = mul len, 8
     tot2 = add used, 16
     !used
     call @__ts_memcpy(na, a, tot2)
     !tot2
+    store na+0, len as u64
+    store na+8, nc2 as u64
+    !nc2
     !len
     !cap
     !a
@@ -1719,6 +2251,8 @@ export class Ctx {
     this.captures = opts.captures || new Map(); // name -> {off, cell, ty, isThis}
     this.scopes = [new Map()];
     this.loops = [];
+    this.tryStack = [];      // [{unwind}] innermost last (batch 2, 6-3)
+    this.pendingLabels = []; // label names waiting for their loop/switch/block
     this.labels = 0;
     this.superName = opts.superName || null;
     this.isCtor = !!opts.isCtor;
@@ -1783,7 +2317,7 @@ export class Ctx {
   }
   loadFrom(baseReg, ty) {
     const v = this.fresh('r');
-    this.ins(v + ' = load ' + baseReg + '+0 as ' + saTy(ty));
+    this.ins(v + ' = load ' + baseReg + '+0 as ' + saTyVal(ty));
     return v;
   }
   storeVar(info, val) {
@@ -1792,10 +2326,10 @@ export class Ctx {
     if (info.cell) {
       const c = this.fresh('r');
       this.ins(c + ' = load ' + info.slot + '+0 as ptr');
-      this.ins('store ' + c + '+0, ' + val.reg + ' as ' + saTy(info.ty));
+      this.ins('store ' + c + '+0, ' + val.reg + ' as ' + saTyVal(info.ty));
       this.ins('!' + c);
     } else {
-      this.ins('store ' + info.slot + '+0, ' + val.reg + ' as ' + saTy(info.ty));
+      this.ins('store ' + info.slot + '+0, ' + val.reg + ' as ' + saTyVal(info.ty));
     }
     if (info.ty.k === 'opt') {
       this.ins('store ' + info.pslot + '+0, ' + (val.present || '1') + ' as i64');
@@ -2254,7 +2788,7 @@ export function typeOfExpr(c, e) {
     }
     case 'ObjectExpression': return literalShape(c, e);
     case 'ArrayExpression': {
-      const ts = e.elements.filter(Boolean).map(el => typeOfExpr(c, el));
+      const ts = e.elements.filter(Boolean).map(el => el.type === 'SpreadElement' ? elemTyOf(typeOfExpr(c, el.argument), 0) : typeOfExpr(c, el));
       if (!ts.length) return arrT(ANY);
       let m = ts[0];
       for (let i = 1; i < ts.length; i++) m = mergeTypes(m, ts[i]);
@@ -2377,7 +2911,7 @@ export function typeOfCall(c, e) {
       if (callee.object.name === 'JSON') return mn === 'stringify' ? STR : ANY;
       if (callee.object.name === 'Object') return mn === 'keys' ? arrT(STR) : ANY;
     }
-    if (ot.k === 'str') return mn === 'split' ? arrT(STR) : (mn === 'indexOf' || mn === 'length' ? NUM : STR);
+    if (ot.k === 'str') return mn === 'split' ? arrT(STR) : (mn === 'indexOf' || mn === 'lastIndexOf' || mn === 'charCodeAt' || mn === 'length' ? NUM : STR);
     if (ot.k === 'arr') return mn === 'join' ? STR : (mn === 'indexOf' ? NUM : ot);
     if (ot.k === 'cls') {
       const ci = findClass(c.fc, ot.name);
@@ -2722,9 +3256,21 @@ export function genIdent(c, e) {
 }
 export function rtVarLoad(c, key) {
   const info = G.rtVars.get(key);
+  if (info && info.ambient) {
+    // `declare const` ambient value: supplied by the host environment as an
+    // SA function @__ts_ambient_<name> linked at build time (012). If the
+    // host provides no definition, `sa build` fails loudly — never a silent
+    // zero. Only scalar ambients (string/number/boolean) are supported.
+    const t = info.ty && info.ty.k === 'lit' ? info.ty.base : info.ty;
+    if (!t || (t.k !== 'str' && t.k !== 'num' && t.k !== 'bool'))
+      throw unsupported('AMBIENT_TYPE', 'ambient declare const of type ' + (t && t.k));
+    const v = c.fresh('r');
+    c.ins(v + ' = call @__ts_ambient_' + info.name + '()');
+    return { reg: v, ty: info.ty };
+  }
   const off = rtSlot(key) * 8;
   const v = c.fresh('r');
-  c.ins(v + ' = load rt+' + off + ' as ' + saTy(info.ty));
+  c.ins(v + ' = load rt+' + off + ' as ' + saTyVal(info.ty));
   if (info.ty.k === 'opt') {
     const poff = rtSlot(key + '#p') * 8;
     const p = c.fresh('r');
@@ -2735,9 +3281,10 @@ export function rtVarLoad(c, key) {
 }
 export function rtVarStore(c, key, val) {
   const info = G.rtVars.get(key);
+  if (info && info.ambient) throw unsupported('AMBIENT_ASSIGN', 'assignment to ambient declare const ' + info.name);
   val = c.coerce(val, info.ty);
   const off = rtSlot(key) * 8;
-  c.ins('store rt+' + off + ', ' + val.reg + ' as ' + saTy(info.ty));
+  c.ins('store rt+' + off + ', ' + val.reg + ' as ' + saTyVal(info.ty));
   c.ins('!' + val.reg);
   if (info.ty.k === 'opt') {
     const poff = rtSlot(key + '#p') * 8;
@@ -2750,12 +3297,12 @@ export function loadCapture(c, cap) {
     const cp = c.fresh('r');
     c.ins(cp + ' = load env+' + cap.off + ' as ptr');
     const v = c.fresh('r');
-    c.ins(v + ' = load ' + cp + '+0 as ' + saTy(cap.ty));
+    c.ins(v + ' = load ' + cp + '+0 as ' + saTyVal(cap.ty));
     c.ins('!' + cp);
     return { reg: v, ty: cap.ty };
   }
   const v = c.fresh('r');
-  c.ins(v + ' = load env+' + cap.off + ' as ' + saTy(cap.ty));
+  c.ins(v + ' = load env+' + cap.off + ' as ' + saTyVal(cap.ty));
   if (cap.ty.k === 'opt') {
     const p = c.fresh('r');
     c.ins(p + ' = load env+' + (cap.off + 8) + ' as i64');
@@ -2824,13 +3371,13 @@ export function genFnValueInternal(c, node, hintTy, thisOverride) {
         c.ins('!' + cp);
       } else if (cap.viaParent) {
         const pv = loadCapture(c, c.captures.get(name));
-        c.ins('store ' + envReg + '+' + cap.off + ', ' + pv.reg + ' as ' + saTy(cap.ty));
+        c.ins('store ' + envReg + '+' + cap.off + ', ' + pv.reg + ' as ' + saTyVal(cap.ty));
         c.ins('!' + pv.reg);
         if (cap.ty.k === 'opt') { c.ins('store ' + envReg + '+' + (cap.off + 8) + ', ' + (pv.present || '1') + ' as i64'); if (pv.present) c.ins('!' + pv.present); }
       } else {
         const src = c.lookup(name);
         const pv = c.loadVar(src);
-        c.ins('store ' + envReg + '+' + cap.off + ', ' + pv.reg + ' as ' + saTy(cap.ty));
+        c.ins('store ' + envReg + '+' + cap.off + ', ' + pv.reg + ' as ' + saTyVal(cap.ty));
         c.ins('!' + pv.reg);
         if (cap.ty.k === 'opt') { c.ins('store ' + envReg + '+' + (cap.off + 8) + ', ' + (pv.present || '1') + ' as i64'); if (pv.present) c.ins('!' + pv.present); }
       }
@@ -2867,20 +3414,50 @@ export function mergeHint(node, hintTy, c) {
 export function literalShape(c, e) {
   const fields = [];
   const lits = {};
+  const indexOfKey = new Map();
+  const keyOf = (name, symId) => symId != null ? 's:' + symId : 'n:' + name;
+  const putField = (name, symId, ty, opt, kind) => {
+    const k = keyOf(name, symId);
+    if (indexOfKey.has(k)) {
+      // later occurrence wins the value; the slot stays at first position
+      const ix = indexOfKey.get(k);
+      fields[ix] = { ...fields[ix], ty, opt, kind };
+      return ix;
+    }
+    indexOfKey.set(k, fields.length);
+    fields.push({ name, symId, ty, opt, kind });
+    return fields.length - 1;
+  };
   for (const p of e.properties) {
-    if (p.type === 'SpreadElement') throw unsupported('SPREAD', 'spread in object literal');
+    if (p.type === 'SpreadElement') {
+      const sty = typeOfExpr(c, p.argument);
+      let sfields = null;
+      if (sty.k === 'obj') sfields = sty.fields;
+      else if (sty.k === 'cls') { const ci = findClass(c.fc, sty.name); if (ci) sfields = classLayout(ci).fields; }
+      else throw unsupported('SPREAD_TYPE', 'object spread of ' + sty.k);
+      for (const sf of sfields) {
+        if (sf.symId != null) putField(null, sf.symId, fieldInner(sf), fieldIsOpt(sf), sf.kind || 'data');
+        else {
+          putField(sf.name, null, fieldInner(sf), fieldIsOpt(sf), sf.kind || 'data');
+          if (sty.lits && Object.prototype.hasOwnProperty.call(sty.lits, sf.name)) lits[sf.name] = sty.lits[sf.name];
+          else delete lits[sf.name];
+        }
+      }
+      continue;
+    }
     if (p.type === 'ObjectMethod') {
-      fields.push({ name: p.key.name || p.key.value, ty: fnTypeOfNode(p, c), opt: false, kind: 'method' });
+      putField(p.key.name || p.key.value, null, fnTypeOfNode(p, c), false, 'method');
       continue;
     }
     const key = propKeyOf(c, p);
     const isFn = p.value && (p.value.type === 'ArrowFunctionExpression' || p.value.type === 'FunctionExpression');
     const kind = p.kind === 'get' ? 'get' : p.kind === 'set' ? 'set' : (isFn ? 'method' : 'data');
     const fty = p.kind === 'get' || p.kind === 'set' ? fnTypeOfNode(p.value, c) : typeOfExpr(c, p.value);
-    if (key.symId != null) fields.push({ name: null, symId: key.symId, ty: fty, opt: false, kind });
+    if (key.symId != null) putField(null, key.symId, fty, false, kind);
     else {
-      fields.push({ name: key.name, ty: fty, opt: false, kind });
+      putField(key.name, null, fty, false, kind);
       if (p.value && p.value.type === 'Literal' && (typeof p.value.value === 'string' || typeof p.value.value === 'number' || typeof p.value.value === 'boolean')) lits[key.name] = p.value.value;
+      else delete lits[key.name];
     }
   }
   return objT(fields, Object.keys(lits).length ? lits : null);
@@ -3459,10 +4036,10 @@ export function resolveTarget(c, node) {
           if (cap.cell) {
             const cp = c.fresh('r');
             c.ins(cp + ' = load env+' + cap.off + ' as ptr');
-            c.ins('store ' + cp + '+0, ' + val.reg + ' as ' + saTy(cap.ty));
+            c.ins('store ' + cp + '+0, ' + val.reg + ' as ' + saTyVal(cap.ty));
             c.ins('!' + cp);
           } else {
-            c.ins('store env+' + cap.off + ', ' + val.reg + ' as ' + saTy(cap.ty));
+            c.ins('store env+' + cap.off + ', ' + val.reg + ' as ' + saTyVal(cap.ty));
           }
           c.ins('!' + val.reg);
           if (cap.ty.k === 'opt') {
@@ -3652,12 +4229,24 @@ export function arrIndexWrite(c, base, bt, idx, val) {
   if (val.present) c.ins('!' + val.present);
 }
 export function genAssign(c, e) {
+  if ((e.left.type === 'ArrayPattern' || e.left.type === 'ObjectPattern') && e.operator === '=') {
+    const srcTy = typeOfExpr(c, e.right);
+    let v;
+    if ((srcTy.k === 'tup' || srcTy.k === 'arr') && e.right.type === 'ArrayExpression') v = genArrayLiteral(c, e.right, srcTy);
+    else if (e.right.type === 'ObjectExpression' && srcTy.k === 'obj') v = genObjectLiteral(c, e.right, srcTy);
+    else v = genExpr(c, e.right);
+    const leafTys = new Map();
+    patternLeafTypes(c, e.left, srcTy, leafTys);
+    bindPattern(c, e.left, v, { kind: 'assign', leafTys });
+    return v; // assignment expression value = RHS value (not consumed by binding)
+  }
   const t = resolveTarget(c, e.left);
   if (e.operator === '=') {
     let v;
     if ((e.right.type === 'ArrowFunctionExpression' || e.right.type === 'FunctionExpression') && t.ty && t.ty.k === 'fn') v = genFnValueInternal(c, e.right, t.ty, null);
     else if (e.right.type === 'ObjectExpression' && t.ty && t.ty.k === 'obj') v = genObjectLiteral(c, e.right, t.ty);
     else v = genExpr(c, e.right);
+    excRouteIfThrown(c, v);
     t.write(v);
     const out = t.read();
     if (t.baseReg) c.ins('!' + t.baseReg);
@@ -3667,6 +4256,7 @@ export function genAssign(c, e) {
   const cur = t.read();
   const r = genExpr(c, e.right);
   const nv = binaryOp(c, op, cur, r);
+  excRouteIfThrown(c, nv);
   t.write(nv);
   const out = t.read();
   if (t.baseReg) c.ins('!' + t.baseReg);
@@ -3987,7 +4577,155 @@ export function optChainRead(c, e, base) {
 }
 
 // ---------------- calls ----------------
+export function evalArgsSpread(c, fnTy, argNodes) {
+  // Call arguments containing spreads (batch 2). Argument sources are
+  // pulled left-to-right in parameter order; a spread operand is evaluated
+  // once when first pulled and its elements are extracted by static index
+  // (out-of-range reads yield the undefined sentinel, matching the missing
+  // argument sentinel). Known divergence: positional args written AFTER a
+  // runtime-length array spread are not resumed (their values would need a
+  // runtime-indexed merge); rest parameters drain spreads with a runtime
+  // loop and are exact.
+  const out = [];
+  const extra = [];
+  const params = fnTy.params;
+  const queue = argNodes.map(a => a.type === 'SpreadElement'
+    ? { spread: true, node: a.argument, slot: null, ty: null, idx: 0, touched: false }
+    : { spread: false, node: a });
+  let qi = 0;
+  let lastSpread = null;
+  const pull = () => {
+    while (qi < queue.length) {
+      const q = queue[qi];
+      if (!q.spread) { qi++; return { node: q.node }; }
+      q.touched = true;
+      if (!q.slot) {
+        const v = genExpr(c, q.node);
+        if (v.ty.k !== 'arr' && v.ty.k !== 'tup' && v.ty.k !== 'str') throw unsupported('SPREAD_TYPE', 'call spread of ' + v.ty.k);
+        q.slot = c.fresh('s'); c.ins(q.slot + ' = stack_alloc 8');
+        c.ins('store ' + q.slot + '+0, ' + v.reg + ' as ptr'); c.ins('!' + v.reg);
+        if (v.present) c.ins('!' + v.present);
+        q.ty = v.ty;
+      }
+      if (q.ty.k === 'tup' && q.idx >= q.ty.elems.length) { qi++; continue; }
+      if (q.idx === Number.MAX_SAFE_INTEGER) { qi++; continue; }
+      const srcReg = c.fresh('r'); c.ins(srcReg + ' = load ' + q.slot + '+0 as ptr');
+      const elem = extractElem(c, { reg: srcReg, ty: q.ty }, q.idx, elemTyOf(q.ty, q.idx));
+      c.ins('!' + srcReg);
+      q.idx++;
+      lastSpread = q;
+      return { value: elem };
+    }
+    return null;
+  };
+  for (let i = 0; i < params.length; i++) {
+    const p = params[i];
+    if (p.rest) {
+      const elemTy = p.ty.elem || ANY;
+      const arr = buildArray(c, [], elemTy);
+      const arrSlot = c.fresh('s'); c.ins(arrSlot + ' = stack_alloc 8');
+      c.ins('store ' + arrSlot + '+0, ' + arr + ' as ptr'); c.ins('!' + arr);
+      let r;
+      while ((r = pull()) !== null) {
+        if (r.node) {
+          if (r.node.type === 'ArrowFunctionExpression' || r.node.type === 'FunctionExpression') throw unsupported('SPREAD_FN', 'function value through spread/rest drain');
+          arrPushVal(c, arrSlot, genExpr(c, r.node), p.ty);
+        } else {
+          // pull() consumed exactly one element of lastSpread; drain the
+          // remainder of that same spread, then continue with the queue
+          const q = lastSpread;
+          arrPushVal(c, arrSlot, r.value, p.ty);
+          if (q && q.slot) {
+            if (q.ty.k === 'tup') {
+              while (q.idx < q.ty.elems.length) {
+                const sr2 = c.fresh('r'); c.ins(sr2 + ' = load ' + q.slot + '+0 as ptr');
+                const el = extractElem(c, { reg: sr2, ty: q.ty }, q.idx, elemTyOf(q.ty, q.idx));
+                c.ins('!' + sr2);
+                q.idx++;
+                arrPushVal(c, arrSlot, el, p.ty);
+              }
+            } else {
+              const srcReg = c.fresh('r'); c.ins(srcReg + ' = load ' + q.slot + '+0 as ptr');
+              spreadIntoFrom(c, arrSlot, { reg: srcReg, ty: q.ty }, elemTy, q.idx);
+              c.ins('!' + srcReg);
+              q.idx = Number.MAX_SAFE_INTEGER;
+            }
+          }
+        }
+      }
+      const arrOut = c.fresh('r'); c.ins(arrOut + ' = load ' + arrSlot + '+0 as ptr');
+      out.push([arrOut]);
+      break;
+    }
+    const r = pull();
+    if (r === null) { out.push(sentinelArg(c, p)); continue; }
+    if (r.node) {
+      if ((r.node.type === 'ArrowFunctionExpression' || r.node.type === 'FunctionExpression') && p.ty.k === 'fn') {
+        const v = genFnValueInternal(c, r.node, p.ty, null);
+        out.push([v.reg]);
+        continue;
+      }
+      out.push(coerceArg(c, genExpr(c, r.node), p));
+    } else {
+      out.push(coerceArg(c, r.value, p));
+    }
+  }
+  if (!params.some(p => p.rest)) {
+    // extra arguments are evaluated and dropped. Plain nodes evaluate
+    // directly; spread operands evaluate once (element reads are pure, so
+    // not extracting them is observationally identical).
+    for (let j = qi; j < queue.length; j++) {
+      const q = queue[j];
+      if (!q.spread) extra.push(genExpr(c, q.node));
+      else if (!q.touched) { const v = genExpr(c, q.node); extra.push(v); }
+    }
+  }
+  return { out, extra };
+}
+export function spreadIntoFrom(c, arrSlot, srcVal, elemTy, fromIdx) {
+  const arrTy = arrT(elemTy);
+  const srcTy = srcVal.ty;
+  const iSlot = c.fresh('s'); c.ins(iSlot + ' = stack_alloc 8');
+  c.ins('store ' + iSlot + '+0, ' + fromIdx + ' as u64');
+  const Lc = c.newLabel('SPFC'), Lb = c.newLabel('SPFB'), Le = c.newLabel('SPFE');
+  c.fn.jmp(Lc);
+  c.fn.block(Lc);
+  const len = c.fresh('r');
+  if (srcTy.k === 'tup') c.ins(len + ' = ' + srcTy.elems.length);
+  else c.ins(len + ' = load ' + srcVal.reg + '+0 as u64');
+  const i = c.fresh('r'); c.ins(i + ' = load ' + iSlot + '+0 as u64');
+  const more = c.fresh('r'); c.ins(more + ' = ult ' + i + ', ' + len);
+  c.ins('!' + len);
+  c.fn.br(more, Lb, Le);
+  c.fn.block(Lb);
+  let elem;
+  if (srcTy.k === 'str') {
+    const i2 = c.fresh('r'); c.ins(i2 + ' = load ' + iSlot + '+0 as u64');
+    const ii = c.fresh('r'); c.ins(ii + ' = sext ' + i2 + ' as i64'); c.ins('!' + i2);
+    const a1 = c.fresh('r'); c.ins(a1 + ' = add ' + ii + ', 1');
+    const r = c.fresh('r');
+    c.ins(r + ' = call @__ts_str_slice(' + srcVal.reg + ', ' + ii + ', ' + a1 + ')');
+    c.ins('!' + ii); c.ins('!' + a1); c.ins('!' + i);
+    elem = { reg: r, ty: STR };
+  } else if (srcTy.k === 'tup') {
+    c.ins('!' + i);
+    elem = tupElemLoad(c, srcVal, i, elemTy);
+  } else {
+    const iF = c.fresh('r'); c.ins(iF + ' = sitofp ' + i + ' as f64');
+    c.ins('!' + i);
+    elem = arrIndexRead(c, srcVal, srcTy, { reg: iF, ty: NUM });
+    if (elemTy.k !== 'any' && elem.ty !== elemTy) elem = { reg: elem.reg, ty: elemTy, present: elem.present };
+  }
+  arrPushVal(c, arrSlot, elem, arrTy);
+  const cur = c.fresh('r'); c.ins(cur + ' = load ' + iSlot + '+0 as u64');
+  const nx = c.fresh('r'); c.ins(nx + ' = add ' + cur + ', 1'); c.ins('!' + cur);
+  c.ins('store ' + iSlot + '+0, ' + nx + ' as u64'); c.ins('!' + nx);
+  c.fn.jmp(Lc);
+  c.fn.block(Le);
+  c.ins('!' + i);
+}
 export function evalArgs(c, fnTy, argNodes) {
+  if (argNodes.some(a => a && a.type === 'SpreadElement')) return evalArgsSpread(c, fnTy, argNodes);
   const out = []; // per param: [regs]
   const extra = [];
   const params = fnTy.params;
@@ -4055,24 +4793,66 @@ export function emitCall(c, callee, fnpReg, envReg, selfReg, ea, retTy, fnTy) {
   for (const regs of ea.out) for (const r of regs) argStrs.push(r);
   const callStr = (callee || fnpReg) + '(' + argStrs.join(', ') + ')';
   const sigSuffix = (!callee && fnTy) ? carriedSig(fnTy, retTy) : '';
-  if (!retTy || retTy.k === 'void') {
-    c.ins((callee ? 'call ' : 'call_indirect ') + callStr + sigSuffix);
+  const doCall = () => {
+    if (!retTy || retTy.k === 'void') {
+      c.ins((callee ? 'call ' : 'call_indirect ') + callStr + sigSuffix);
+      dropArgs(c, ea);
+      return null;
+    }
+    const res = c.fresh('r');
+    if (callee) c.ins(res + ' = call ' + callStr);
+    else c.ins(res + ' = call_indirect ' + callStr + sigSuffix);
     dropArgs(c, ea);
+    if (retTy.k === 'opt') {
+      const v = c.fresh('r');
+      c.ins(v + ' = load ' + res + '+0 as ' + saTy(retTy.inner));
+      const p = c.fresh('r');
+      c.ins(p + ' = load ' + res + '+8 as i64');
+      c.ins('!' + res);
+      return { reg: v, ty: retTy, present: p };
+    }
+    return { reg: res, ty: retTy };
+  };
+  if (!G.excEnabled) return doCall();
+  // Exception guard (batch 2): while a throw is pending, user calls are
+  // skipped entirely (their side effects must not run) and the caller sees
+  // the zero value; the pending flag is routed at the next check point.
+  const f = rtVarLoad(c, 'exc:active');
+  const Ldo = c.newLabel('XDO'), Lmerge = c.newLabel('XMG');
+  if (!retTy || retTy.k === 'void') {
+    const Lskip = c.newLabel('XSK');
+    c.fn.br(f.reg, Lskip, Ldo);
+    c.fn.block(Ldo);
+    doCall();
+    if (!c.fn.terminated) c.fn.jmp(Lmerge);
+    c.fn.block(Lskip);
+    dropArgs(c, ea);
+    c.fn.jmp(Lmerge);
+    c.fn.block(Lmerge);
     return null;
   }
-  const res = c.fresh('r');
-  if (callee) c.ins(res + ' = call ' + callStr);
-  else c.ins(res + ' = call_indirect ' + callStr + sigSuffix);
+  const slot = c.fresh('s'); c.ins(slot + ' = stack_alloc 8');
+  const pslot = retTy.k === 'opt' ? (() => { const s = c.fresh('s'); c.ins(s + ' = stack_alloc 8'); return s; })() : null;
+  const Lskip = c.newLabel('XSK');
+  c.fn.br(f.reg, Lskip, Ldo);
+  c.fn.block(Ldo);
+  const r0 = doCall();
+  c.ins('store ' + slot + '+0, ' + r0.reg + ' as ' + saTy(retTy.k === 'opt' ? retTy.inner : retTy));
+  c.ins('!' + r0.reg);
+  if (pslot) { c.ins('store ' + pslot + '+0, ' + (r0.present || '1') + ' as i64'); if (r0.present) c.ins('!' + r0.present); }
+  c.fn.jmp(Lmerge);
+  c.fn.block(Lskip);
   dropArgs(c, ea);
-  if (retTy.k === 'opt') {
-    const v = c.fresh('r');
-    c.ins(v + ' = load ' + res + '+0 as ' + saTy(retTy.inner));
-    const p = c.fresh('r');
-    c.ins(p + ' = load ' + res + '+8 as i64');
-    c.ins('!' + res);
-    return { reg: v, ty: retTy, present: p };
-  }
-  return { reg: res, ty: retTy };
+  const z = zeroValue(c, retTy);
+  c.ins('store ' + slot + '+0, ' + z.reg + ' as ' + saTy(retTy.k === 'opt' ? retTy.inner : retTy));
+  c.ins('!' + z.reg);
+  if (pslot) { c.ins('store ' + pslot + '+0, ' + (z.present || '0') + ' as i64'); if (z.present) c.ins('!' + z.present); }
+  c.fn.jmp(Lmerge);
+  c.fn.block(Lmerge);
+  const out = c.fresh('r');
+  c.ins(out + ' = load ' + slot + '+0 as ' + saTy(retTy.k === 'opt' ? retTy.inner : retTy));
+  if (pslot) { const p = c.fresh('r'); c.ins(p + ' = load ' + pslot + '+0 as i64'); return { reg: out, ty: retTy, present: p }; }
+  return { reg: out, ty: retTy };
 }
 export function callClosureValue(c, fv, selfReg, argNodes) {
   const ft = fv.ty;
@@ -4167,7 +4947,7 @@ export function printValue(c, v) {
   }
 }
 export function genCall(c, e) {
-  for (const a of e.arguments) if (a.type === 'SpreadElement') throw unsupported('SPREAD', 'spread in call args');
+  // spread arguments are handled inside evalArgs (batch 2)
   const callee = e.callee;
   if (callee.type === 'Super') {
     // super(...) inside a constructor: call base ctor with current this
@@ -4548,6 +5328,7 @@ export function mathCall(c, mn, argNodes) {
 export function strMethod(c, base, mn, e) {
   const args = e.arguments;
   const argStr = (i) => { const v = genExpr(c, args[i]); return c.toStr(v); };
+  const argN = (i, dflt) => args.length > i ? genExpr(c, args[i]) : dflt;
   switch (mn) {
     case 'slice': {
       const a = args.length ? toI64(c, genExpr(c, args[0])) : c.constI64(0);
@@ -4614,6 +5395,264 @@ export function strMethod(c, base, mn, e) {
       c.ins(r + ' = call @__ts_str_upper(' + base.reg + ')');
       c.ins('!' + base.reg);
       return { reg: r, ty: STR };
+    }
+    case 'toLowerCase': {
+      const r = c.fresh('r');
+      c.ins(r + ' = call @__ts_str_lower(' + base.reg + ')');
+      c.ins('!' + base.reg);
+      return { reg: r, ty: STR };
+    }
+    case 'trim': case 'trimStart': case 'trimEnd': {
+      // ASCII whitespace only (bytes <= 32); unicode-space divergence noted
+      const r = c.fresh('r');
+      c.ins(r + ' = call @__ts_str_trim(' + base.reg + ')');
+      c.ins('!' + base.reg);
+      return { reg: r, ty: STR };
+    }
+    case 'substring': {
+      const a = argN(0, { reg: c.constF64(0), ty: NUM });
+      const len = c.fresh('r'); c.ins(len + ' = load ' + base.reg + '+0 as u64');
+      const lenF = c.fresh('r'); c.ins(lenF + ' = sitofp ' + len + ' as f64'); c.ins('!' + len);
+      const b = e.arguments[1] ? argN(1) : { reg: lenF, ty: NUM };
+      const ai = c.fresh('r'); c.ins(ai + ' = fptosi ' + a.reg + ' as i64'); c.ins('!' + a.reg); if (a.present) c.ins('!' + a.present);
+      const bi = c.fresh('r'); c.ins(bi + ' = fptosi ' + b.reg + ' as i64'); c.ins('!' + b.reg); if (b.present) c.ins('!' + b.present);
+      const r = c.fresh('r');
+      c.ins(r + ' = call @__ts_str_substring(' + base.reg + ', ' + ai + ', ' + bi + ')');
+      c.ins('!' + ai); c.ins('!' + bi);
+      c.ins('!' + base.reg);
+      return { reg: r, ty: STR };
+    }
+    case 'charCodeAt': {
+      const idx = argN(0, { reg: c.constF64(0), ty: NUM });
+      const ii = c.fresh('r'); c.ins(ii + ' = fptosi ' + idx.reg + ' as i64'); c.ins('!' + idx.reg); if (idx.present) c.ins('!' + idx.present);
+      const cr = c.fresh('r');
+      c.ins(cr + ' = call @__ts_str_codeat(' + base.reg + ', ' + ii + ')');
+      c.ins('!' + ii);
+      c.ins('!' + base.reg);
+      // byte value (UTF-16 code-unit divergence for non-ASCII, 6-5 family);
+      // out of range: JS gives NaN, codeat gives -1 -> mapped to NaN here
+      const neg = c.fresh('r'); c.ins(neg + ' = slt ' + cr + ', 0');
+      const slot = c.fresh('s'); c.ins(slot + ' = stack_alloc 8');
+      const Lok = c.newLabel('CCOK'), Lnan = c.newLabel('CCNAN'), Lm = c.newLabel('CCM');
+      c.fn.br(neg, Lnan, Lok);
+      c.fn.block(Lok);
+      const fv = c.fresh('r'); c.ins(fv + ' = sitofp ' + cr + ' as f64');
+      c.ins('store ' + slot + '+0, ' + fv + ' as f64');
+      c.ins('!' + fv); c.ins('!' + cr);
+      c.fn.jmp(Lm);
+      c.fn.block(Lnan);
+      const nan = c.fresh('r'); c.ins(nan + ' = bitcast ' + UNDEF_NUM_BITS + ' as f64');
+      c.ins('store ' + slot + '+0, ' + nan + ' as f64');
+      c.ins('!' + nan); c.ins('!' + cr);
+      c.fn.jmp(Lm);
+      c.fn.block(Lm);
+      const out = c.fresh('r'); c.ins(out + ' = load ' + slot + '+0 as f64');
+      return { reg: out, ty: NUM };
+    }
+    case 'lastIndexOf': {
+      const sub = argN(0);
+      const r = c.fresh('r');
+      c.ins(r + ' = call @__ts_str_lastindexof(' + base.reg + ', ' + sub.reg + ')');
+      c.dropV(sub);
+      const out = c.fresh('r');
+      c.ins(out + ' = sitofp ' + r + ' as f64');
+      c.ins('!' + r);
+      c.ins('!' + base.reg);
+      return { reg: out, ty: NUM };
+    }
+    case 'at': {
+      const idx = argN(0, { reg: c.constF64(0), ty: NUM });
+      const len = c.fresh('r'); c.ins(len + ' = load ' + base.reg + '+0 as u64');
+      const ii = c.fresh('r'); c.ins(ii + ' = fptosi ' + idx.reg + ' as i64'); c.ins('!' + idx.reg); if (idx.present) c.ins('!' + idx.present);
+      const neg = c.fresh('r'); c.ins(neg + ' = slt ' + ii + ', 0');
+      const slot = c.fresh('s'); c.ins(slot + ' = stack_alloc 8');
+      const Lp = c.newLabel('ATP'), Ln = c.newLabel('ATN'), Lm = c.newLabel('ATM');
+      c.fn.br(neg, Ln, Lp);
+      c.fn.block(Lp);
+      c.ins('store ' + slot + '+0, ' + ii + ' as i64'); c.ins('!' + ii);
+      c.fn.jmp(Lm);
+      c.fn.block(Ln);
+      const adj = c.fresh('r'); c.ins(adj + ' = add ' + len + ', ' + ii);
+      c.ins('!' + ii);
+      const adj2 = c.fresh('r'); c.ins(adj2 + ' = sext ' + adj + ' as i64'); c.ins('!' + adj);
+      c.ins('store ' + slot + '+0, ' + adj2 + ' as i64'); c.ins('!' + adj2);
+      c.fn.jmp(Lm);
+      c.fn.block(Lm);
+      c.ins('!' + len);
+      const fi = c.fresh('r'); c.ins(fi + ' = load ' + slot + '+0 as i64');
+      const e1 = c.fresh('r'); c.ins(e1 + ' = add ' + fi + ', 1');
+      const r = c.fresh('r');
+      c.ins(r + ' = call @__ts_str_slice(' + base.reg + ', ' + fi + ', ' + e1 + ')');
+      c.ins('!' + fi); c.ins('!' + e1);
+      c.ins('!' + base.reg);
+      return { reg: r, ty: STR };
+    }
+    case 'repeat': {
+      const n = argN(0, { reg: c.constF64(0), ty: NUM });
+      const ni = c.fresh('r'); c.ins(ni + ' = fptosi ' + n.reg + ' as i64'); c.ins('!' + n.reg); if (n.present) c.ins('!' + n.present);
+      const r = c.fresh('r');
+      c.ins(r + ' = call @__ts_str_repeat(' + base.reg + ', ' + ni + ')');
+      c.ins('!' + ni);
+      c.ins('!' + base.reg);
+      return { reg: r, ty: STR };
+    }
+    case 'padStart': case 'padEnd': {
+      const target = argN(0, { reg: c.constF64(0), ty: NUM });
+      const pad = e.arguments[1] ? argN(1) : c.litStr(' ');
+      const tlen = c.fresh('r'); c.ins(tlen + ' = fptosi ' + target.reg + ' as i64'); c.ins('!' + target.reg); if (target.present) c.ins('!' + target.present);
+      const slen = c.fresh('r'); c.ins(slen + ' = load ' + base.reg + '+0 as u64');
+      const slenI = c.fresh('r'); c.ins(slenI + ' = sext ' + slen + ' as i64'); c.ins('!' + slen);
+      const need = c.fresh('r'); c.ins(need + ' = sub ' + tlen + ', ' + slenI); c.ins('!' + tlen); c.ins('!' + slenI);
+      const slot = c.fresh('s'); c.ins(slot + ' = stack_alloc 8');
+      const has = c.fresh('r'); c.ins(has + ' = sgt ' + need + ', 0');
+      const Lpad = c.newLabel('PDP'), Lnop = c.newLabel('PDN'), Lm = c.newLabel('PDM');
+      c.fn.br(has, Lpad, Lnop);
+      c.fn.block(Lnop);
+      c.ins('!' + need);
+      c.ins('store ' + slot + '+0, ' + base.reg + ' as ptr');
+      c.fn.jmp(Lm);
+      c.fn.block(Lpad);
+      const plen = c.fresh('r'); c.ins(plen + ' = load ' + pad.reg + '+0 as u64');
+      const plenI = c.fresh('r'); c.ins(plenI + ' = sext ' + plen + ' as i64'); c.ins('!' + plen);
+      const reps = c.fresh('r'); c.ins(reps + ' = sdiv ' + need + ', ' + plenI);
+      const reps1 = c.fresh('r'); c.ins(reps1 + ' = add ' + reps + ', 1'); c.ins('!' + reps); c.ins('!' + plenI);
+      const rep = c.fresh('r');
+      c.ins(rep + ' = call @__ts_str_repeat(' + pad.reg + ', ' + reps1 + ')');
+      c.ins('!' + reps1);
+      const z = c.fresh('r'); c.ins(z + ' = 0');
+      const fill = c.fresh('r');
+      c.ins(fill + ' = call @__ts_str_slice(' + rep + ', ' + z + ', ' + need + ')');
+      c.ins('!' + rep); c.ins('!' + z); c.ins('!' + need);
+      const cat = c.fresh('r');
+      if (mn === 'padStart') c.ins(cat + ' = call @__ts_str_concat(' + fill + ', ' + base.reg + ')');
+      else c.ins(cat + ' = call @__ts_str_concat(' + base.reg + ', ' + fill + ')');
+      c.ins('!' + fill);
+      c.ins('store ' + slot + '+0, ' + cat + ' as ptr');
+      c.ins('!' + cat);
+      c.fn.jmp(Lm);
+      c.fn.block(Lm);
+      const out = c.fresh('r'); c.ins(out + ' = load ' + slot + '+0 as ptr');
+      c.ins('!' + base.reg);
+      c.dropV(pad);
+      return { reg: out, ty: STR };
+    }
+    case 'replace': {
+      // first occurrence, plain strings (no $ pattern substitution)
+      const search = argN(0);
+      const repl = argN(1);
+      const idx = c.fresh('r');
+      c.ins(idx + ' = call @__ts_str_indexof(' + base.reg + ', ' + search.reg + ')');
+      const slot = c.fresh('s'); c.ins(slot + ' = stack_alloc 8');
+      const found = c.fresh('r'); c.ins(found + ' = sge ' + idx + ', 0');
+      const Lf = c.newLabel('RPF'), Ln = c.newLabel('RPN'), Lm = c.newLabel('RPM');
+      c.fn.br(found, Lf, Ln);
+      c.fn.block(Ln);
+      c.ins('!' + idx);
+      c.ins('store ' + slot + '+0, ' + base.reg + ' as ptr');
+      c.fn.jmp(Lm);
+      c.fn.block(Lf);
+      const slen = c.fresh('r'); c.ins(slen + ' = load ' + search.reg + '+0 as u64');
+      const slenI = c.fresh('r'); c.ins(slenI + ' = sext ' + slen + ' as i64'); c.ins('!' + slen);
+      const z = c.fresh('r'); c.ins(z + ' = 0');
+      const pre = c.fresh('r');
+      c.ins(pre + ' = call @__ts_str_slice(' + base.reg + ', ' + z + ', ' + idx + ')');
+      c.ins('!' + z);
+      const from = c.fresh('r'); c.ins(from + ' = add ' + idx + ', ' + slenI);
+      c.ins('!' + idx); c.ins('!' + slenI);
+      const blen = c.fresh('r'); c.ins(blen + ' = load ' + base.reg + '+0 as u64');
+      const blenI = c.fresh('r'); c.ins(blenI + ' = sext ' + blen + ' as i64'); c.ins('!' + blen);
+      const suf = c.fresh('r');
+      c.ins(suf + ' = call @__ts_str_slice(' + base.reg + ', ' + from + ', ' + blenI + ')');
+      c.ins('!' + from); c.ins('!' + blenI);
+      const c1 = c.fresh('r');
+      c.ins(c1 + ' = call @__ts_str_concat(' + pre + ', ' + repl.reg + ')');
+      c.ins('!' + pre);
+      const c2 = c.fresh('r');
+      c.ins(c2 + ' = call @__ts_str_concat(' + c1 + ', ' + suf + ')');
+      c.ins('!' + c1); c.ins('!' + suf);
+      c.ins('store ' + slot + '+0, ' + c2 + ' as ptr');
+      c.ins('!' + c2);
+      c.fn.jmp(Lm);
+      c.fn.block(Lm);
+      const out = c.fresh('r'); c.ins(out + ' = load ' + slot + '+0 as ptr');
+      c.ins('!' + base.reg);
+      c.dropV(search);
+      c.dropV(repl);
+      return { reg: out, ty: STR };
+    }
+    case 'split': {
+      const sep = argN(0, c.litStr(''));
+      const arrTy = arrT(STR);
+      const arr = buildArray(c, [], STR);
+      const arrSlot = c.fresh('s'); c.ins(arrSlot + ' = stack_alloc 8');
+      c.ins('store ' + arrSlot + '+0, ' + arr + ' as ptr'); c.ins('!' + arr);
+      const sepLen = c.fresh('r'); c.ins(sepLen + ' = load ' + sep.reg + '+0 as u64');
+      const isEmpty = c.fresh('r'); c.ins(isEmpty + ' = eq ' + sepLen + ', 0'); c.ins('!' + sepLen);
+      const Lchars = c.newLabel('SPC'), Lseps = c.newLabel('SPS'), Lm = c.newLabel('SPM');
+      c.fn.br(isEmpty, Lchars, Lseps);
+      c.fn.block(Lchars);
+      {
+        const iSlot = c.fresh('s'); c.ins(iSlot + ' = stack_alloc 8');
+        c.ins('store ' + iSlot + '+0, 0 as u64');
+        const Lc = c.newLabel('SPCC'), Lb = c.newLabel('SPCB'), Le = c.newLabel('SPCE');
+        c.fn.jmp(Lc);
+        c.fn.block(Lc);
+        const len = c.fresh('r'); c.ins(len + ' = load ' + base.reg + '+0 as u64');
+        const i = c.fresh('r'); c.ins(i + ' = load ' + iSlot + '+0 as u64');
+        const more = c.fresh('r'); c.ins(more + ' = ult ' + i + ', ' + len); c.ins('!' + len);
+        c.fn.br(more, Lb, Le);
+        c.fn.block(Lb);
+        const i2 = c.fresh('r'); c.ins(i2 + ' = load ' + iSlot + '+0 as u64');
+        const ii = c.fresh('r'); c.ins(ii + ' = sext ' + i2 + ' as i64'); c.ins('!' + i2);
+        const a1 = c.fresh('r'); c.ins(a1 + ' = add ' + ii + ', 1');
+        const ch = c.fresh('r');
+        c.ins(ch + ' = call @__ts_str_slice(' + base.reg + ', ' + ii + ', ' + a1 + ')');
+        c.ins('!' + ii); c.ins('!' + a1);
+        arrPushVal(c, arrSlot, { reg: ch, ty: STR }, arrTy);
+        const cur = c.fresh('r'); c.ins(cur + ' = load ' + iSlot + '+0 as u64');
+        const nx = c.fresh('r'); c.ins(nx + ' = add ' + cur + ', 1'); c.ins('!' + cur);
+        c.ins('store ' + iSlot + '+0, ' + nx + ' as u64'); c.ins('!' + nx); c.ins('!' + i);
+        c.fn.jmp(Lc);
+        c.fn.block(Le);
+        c.ins('!' + i);
+      }
+      c.fn.jmp(Lm);
+      c.fn.block(Lseps);
+      {
+        const posSlot = c.fresh('s'); c.ins(posSlot + ' = stack_alloc 8');
+        c.ins('store ' + posSlot + '+0, 0 as i64');
+        const Lc = c.newLabel('SPSC'), Lb = c.newLabel('SPSB'), Le = c.newLabel('SPSE');
+        c.fn.jmp(Lc);
+        c.fn.block(Lc);
+        const pos = c.fresh('r'); c.ins(pos + ' = load ' + posSlot + '+0 as i64');
+        const idx = c.fresh('r');
+        c.ins(idx + ' = call @__ts_str_indexof_from(' + base.reg + ', ' + sep.reg + ', ' + pos + ')');
+        const found = c.fresh('r'); c.ins(found + ' = sge ' + idx + ', 0');
+        c.fn.br(found, Lb, Le);
+        c.fn.block(Lb);
+        const part = c.fresh('r');
+        c.ins(part + ' = call @__ts_str_slice(' + base.reg + ', ' + pos + ', ' + idx + ')');
+        arrPushVal(c, arrSlot, { reg: part, ty: STR }, arrTy);
+        const sl = c.fresh('r'); c.ins(sl + ' = load ' + sep.reg + '+0 as u64');
+        const slI = c.fresh('r'); c.ins(slI + ' = sext ' + sl + ' as i64'); c.ins('!' + sl);
+        const np = c.fresh('r'); c.ins(np + ' = add ' + idx + ', ' + slI);
+        c.ins('!' + idx); c.ins('!' + slI);
+        c.ins('store ' + posSlot + '+0, ' + np + ' as i64'); c.ins('!' + np); c.ins('!' + pos);
+        c.fn.jmp(Lc);
+        c.fn.block(Le);
+        const blen = c.fresh('r'); c.ins(blen + ' = load ' + base.reg + '+0 as u64');
+        const blenI = c.fresh('r'); c.ins(blenI + ' = sext ' + blen + ' as i64'); c.ins('!' + blen);
+        const tail = c.fresh('r');
+        c.ins(tail + ' = call @__ts_str_slice(' + base.reg + ', ' + pos + ', ' + blenI + ')');
+        c.ins('!' + pos); c.ins('!' + blenI); c.ins('!' + idx);
+        arrPushVal(c, arrSlot, { reg: tail, ty: STR }, arrTy);
+      }
+      c.fn.jmp(Lm);
+      c.fn.block(Lm);
+      const out = c.fresh('r'); c.ins(out + ' = load ' + arrSlot + '+0 as ptr');
+      c.dropV(sep);
+      c.ins('!' + base.reg);
+      return { reg: out, ty: arrTy };
     }
     case 'charAt': {
       const i = toI64(c, genExpr(c, args[0]));
@@ -4700,9 +5739,9 @@ export function arrMethod(c, base, mn, e) {
       c.ins('!' + withSep);
       c.fn.jmp(Lm);
       c.fn.block(LmT);
+      c.ins('!' + acc);
       c.fn.jmp(Lm);
       c.fn.block(Lm);
-      c.ins('!' + acc);
       const acc2 = c.fresh('r'); c.ins(acc2 + ' = load ' + resSlot + '+0 as ptr');
       const joined = c.fresh('r');
       c.ins(joined + ' = call @__ts_str_concat(' + acc2 + ', ' + es.reg + ')');
@@ -5142,10 +6181,45 @@ export function genObjectLiteral(c, e, hintObjTy) {
   }
   const obj = c.fresh('r');
   c.ins(obj + ' = alloc ' + Math.max(8, fieldsSize(shape.fields)));
+  const shapeIndex = new Map(shape.fields.map((f, i) => [f.name != null ? 'n:' + f.name : 's:' + f.symId, i]));
   let fi = 0;
   for (const p of e.properties) {
-    const f = shape.fields[fi++];
-    const off = fieldOffset(shape.fields, fi - 1);
+    if (p.type === 'SpreadElement') {
+      const src = genExpr(c, p.argument);
+      let sfields = null, sbase = 0;
+      if (src.ty.k === 'obj') sfields = src.ty.fields;
+      else if (src.ty.k === 'cls') { const ci = findClass(c.fc, src.ty.name); if (!ci) throw unsupported('SPREAD_TYPE', 'unknown class'); sfields = classLayout(ci).fields; sbase = 8; }
+      else throw unsupported('SPREAD_TYPE', 'object spread of ' + src.ty.k);
+      for (const sf of sfields) {
+        const ti = shapeIndex.get(sf.name != null ? 'n:' + sf.name : 's:' + sf.symId);
+        if (ti == null) continue;
+        const tf = shape.fields[ti];
+        const soff = sbase + fieldOffset(sfields, sfields.indexOf(sf));
+        const doff = fieldOffset(shape.fields, ti);
+        const inner = fieldInner(sf);
+        const v = c.fresh('r');
+        c.ins(v + ' = load ' + src.reg + '+' + soff + ' as ' + saTy(inner));
+        c.ins('store ' + obj + '+' + doff + ', ' + v + ' as ' + saTy(fieldInner(tf)));
+        c.ins('!' + v);
+        if (fieldIsOpt(sf)) {
+          const pv = c.fresh('r');
+          c.ins(pv + ' = load ' + src.reg + '+' + (soff + 8) + ' as i64');
+          c.ins('store ' + obj + '+' + (doff + 8) + ', ' + pv + ' as i64');
+          c.ins('!' + pv);
+        } else if (fieldIsOpt(tf)) {
+          c.ins('store ' + obj + '+' + (doff + 8) + ', 1 as i64');
+        }
+      }
+      c.dropV(src);
+      continue;
+    }
+    let fIdx;
+    if (p.type === 'ObjectMethod') fIdx = shapeIndex.get('n:' + (p.key.name || p.key.value));
+    else { const k = propKeyOf(c, p); fIdx = shapeIndex.get(k.symId != null ? 's:' + k.symId : 'n:' + k.name); }
+    if (fIdx == null) fIdx = fi;
+    fi++;
+    const f = shape.fields[fIdx];
+    const off = fieldOffset(shape.fields, fIdx);
     if (p.type === 'ObjectMethod') {
       const fv = genFnValueInternal(c, p, f.ty, { reg: obj, ty: shape });
       c.ins('store ' + obj + '+' + off + ', ' + fv.reg + ' as ptr');
@@ -5170,8 +6244,79 @@ export function genObjectLiteral(c, e, hintObjTy) {
   }
   return { reg: obj, ty: shape };
 }
+export function spreadInto(c, arrSlot, srcVal, elemTy) {
+  // append every element of srcVal (arr/tup/str) into the array in arrSlot
+  const arrTy = arrT(elemTy);
+  const srcTy = srcVal.ty;
+  const iSlot = c.fresh('s'); c.ins(iSlot + ' = stack_alloc 8');
+  c.ins('store ' + iSlot + '+0, 0 as u64');
+  const Lc = c.newLabel('SPRC'), Lb = c.newLabel('SPRB'), Le = c.newLabel('SPRE');
+  c.fn.jmp(Lc);
+  c.fn.block(Lc);
+  const len = c.fresh('r');
+  if (srcTy.k === 'tup') c.ins(len + ' = ' + srcTy.elems.length);
+  else c.ins(len + ' = load ' + srcVal.reg + '+0 as u64');
+  const i = c.fresh('r'); c.ins(i + ' = load ' + iSlot + '+0 as u64');
+  const more = c.fresh('r'); c.ins(more + ' = ult ' + i + ', ' + len);
+  c.ins('!' + len);
+  c.fn.br(more, Lb, Le);
+  c.fn.block(Lb);
+  let elem;
+  if (srcTy.k === 'str') {
+    const i2 = c.fresh('r'); c.ins(i2 + ' = load ' + iSlot + '+0 as u64');
+    const ii = c.fresh('r'); c.ins(ii + ' = sext ' + i2 + ' as i64'); c.ins('!' + i2);
+    const a1 = c.fresh('r'); c.ins(a1 + ' = add ' + ii + ', 1');
+    const r = c.fresh('r');
+    c.ins(r + ' = call @__ts_str_slice(' + srcVal.reg + ', ' + ii + ', ' + a1 + ')');
+    c.ins('!' + ii); c.ins('!' + a1); c.ins('!' + i);
+    elem = { reg: r, ty: STR };
+  } else if (srcTy.k === 'tup') {
+    c.ins('!' + i);
+    elem = tupElemLoad(c, srcVal, i, elemTy);
+  } else {
+    const iF = c.fresh('r'); c.ins(iF + ' = sitofp ' + i + ' as f64');
+    c.ins('!' + i);
+    elem = arrIndexRead(c, srcVal, srcTy, { reg: iF, ty: NUM });
+    if (elemTy.k !== 'any' && elem.ty !== elemTy) elem = { reg: elem.reg, ty: elemTy, present: elem.present };
+  }
+  arrPushVal(c, arrSlot, elem, arrTy);
+  const cur = c.fresh('r'); c.ins(cur + ' = load ' + iSlot + '+0 as u64');
+  const nx = c.fresh('r'); c.ins(nx + ' = add ' + cur + ', 1'); c.ins('!' + cur);
+  c.ins('store ' + iSlot + '+0, ' + nx + ' as u64'); c.ins('!' + nx);
+  c.fn.jmp(Lc);
+  c.fn.block(Le);
+  c.ins('!' + i);
+}
 export function genArrayLiteral(c, e, hintTy) {
   const staticTy = hintTy || typeOfExpr(c, e);
+  if (e.elements.some(el => el && el.type === 'SpreadElement')) {
+    let elemTy = staticTy.k === 'arr' ? staticTy.elem : ANY;
+    if (elemTy.k === 'any') {
+      // infer from the literal's own parts (spread operands and elements)
+      for (const el of e.elements) {
+        if (!el) continue;
+        const t = el.type === 'SpreadElement' ? elemTyOf(typeOfExpr(c, el.argument), 0) : typeOfExpr(c, el);
+        if (t && t.k !== 'any') { elemTy = t; break; }
+      }
+    }
+    const arr = buildArray(c, [], elemTy);
+    const arrSlot = c.fresh('s'); c.ins(arrSlot + ' = stack_alloc 8');
+    c.ins('store ' + arrSlot + '+0, ' + arr + ' as ptr'); c.ins('!' + arr);
+    for (const el of e.elements) {
+      if (!el) throw unsupported('SPARSE_ARRAY', 'array hole');
+      if (el.type === 'SpreadElement') {
+        const src = genExpr(c, el.argument);
+        if (src.ty.k !== 'arr' && src.ty.k !== 'tup' && src.ty.k !== 'str') throw unsupported('SPREAD_TYPE', 'array spread of ' + src.ty.k);
+        spreadInto(c, arrSlot, src, elemTy);
+        c.dropV(src);
+      } else {
+        const v = genExpr(c, el);
+        arrPushVal(c, arrSlot, v, arrT(elemTy));
+      }
+    }
+    const out = c.fresh('r'); c.ins(out + ' = load ' + arrSlot + '+0 as ptr');
+    return { reg: out, ty: arrT(elemTy) };
+  }
   if (staticTy.k === 'tup') {
     const blk = c.fresh('r');
     c.ins(blk + ' = alloc ' + Math.max(8, staticTy.elems.length * 8));
@@ -5393,6 +6538,7 @@ L_CIV:
     doy3 = load doy_slot+0 as u64
     dd0 = sub doy3, c3
     dd = add dd0, 1
+    !dd0
     !doy3
     !c3
     store d_slot+0, dd as u64
@@ -5625,13 +6771,15 @@ export function exitDrops(c, exceptReg) {
 }
 export function genReturn(c, st) {
   if (c.isCtor) {
-    if (st.argument) { const v = genExpr(c, st.argument); c.dropV(v); }
+    if (st.argument) { const v = genExpr(c, st.argument); excRouteIfThrown(c, v); if (!c.fn.terminated) c.dropV(v); }
+    if (c.fn.terminated) return;
     exitDrops(c, null);
     c.fn.ret(null);
     return;
   }
   if (c.retTy.k === 'void') {
-    if (st.argument) { const v = genExpr(c, st.argument); c.dropV(v); }
+    if (st.argument) { const v = genExpr(c, st.argument); excRouteIfThrown(c, v); if (!c.fn.terminated) c.dropV(v); }
+    if (c.fn.terminated) return;
     exitDrops(c, null);
     c.fn.ret(null);
     return;
@@ -5654,6 +6802,7 @@ export function genReturnValue(c, v0) {
     if (retTy.k === 'opt') v = { reg: v.reg, ty: retTy, present: c.constI64(0) };
   }
   v = c.coerce(v, retTy);
+  if (v0) excRouteIfThrown(c, v);
   if (retTy.k === 'opt') {
     const blk = c.fresh('r');
     c.ins(blk + ' = alloc 16');
@@ -5705,10 +6854,133 @@ export function capturedNamesOf(c, bodyStmts, extraNodes) {
   for (const n of extraNodes || []) scan(n);
   return names;
 }
+// ---------------- exceptions (batch 2, 6-3 C_hybrid) ----------------
+// A thrown JS value (numbers only; strings stay UNSUPPORTED_ERROR_MESSAGE)
+// is carried in two rt slots: exc:value (f64 payload) + exc:active (i64
+// flag). Throwing functions return their zero value with the flag set;
+// emitCall skips calls while the flag is set, and excCheck — emitted at
+// statement boundaries and store commits — routes control to the innermost
+// try unwind block, or bails out of the function (zero return / main exit
+// 1). Runtime traps (panic) are NOT catchable, per the hybrid decision.
+// Known boundary: the flag is observed at statement/commit points, so a
+// member/index read directly on a throwing call's result inside the same
+// expression can trap instead of unwinding.
+export function excBail(c) {
+  if (c.fnKind === 'main') { c.fn.jmp('L_TS_UNCAUGHT'); return; }
+  genReturnValue(c, null);
+}
+export function excBrToUnwind(c, fReg, unwindLabel, Lcont) {
+  // br to a shared unwind block must go through a single-predecessor
+  // trampoline: the br dropAt for the flag register is only sound when
+  // every incoming edge of the target agrees on that register's state,
+  // and an unwind block has many edges from unrelated program points.
+  const Ltr = c.newLabel('XTR');
+  c.fn.br(fReg, Ltr, Lcont);
+  c.fn.block(Ltr);
+  c.fn.jmp(unwindLabel);
+  c.fn.block(Lcont);
+}
+export function excCheck(c) {
+  if (!G.excEnabled || c.fn.terminated) return;
+  const f = rtVarLoad(c, 'exc:active');
+  const Lcont = c.newLabel('XK');
+  const top = c.tryStack[c.tryStack.length - 1];
+  if (top) {
+    excBrToUnwind(c, f.reg, top.unwind, Lcont);
+    return;
+  }
+  const Lb = c.newLabel('XB');
+  c.fn.br(f.reg, Lb, Lcont);
+  c.fn.block(Lb);
+  excBail(c);
+  c.fn.block(Lcont);
+}
+export function excPropagate(c) {
+  // after a finally on the unwind path: flag still set — keep unwinding
+  const f = rtVarLoad(c, 'exc:active');
+  const top = c.tryStack[c.tryStack.length - 1];
+  if (top) {
+    const Ldead = c.newLabel('XD');
+    excBrToUnwind(c, f.reg, top.unwind, Ldead);
+  } else {
+    c.ins('!' + f.reg);
+  }
+  excBail(c);
+}
+export function ensureExcSave(c) {
+  G.excSaveN = (G.excSaveN || 0) + 1;
+  const key = 'exc:save:' + G.excSaveN;
+  if (!G.rtVars.has(key)) { G.rtVars.set(key, { key, ty: NUM, initNode: null, fc: c.fc, name: key }); rtSlot(key); }
+  return key;
+}
+export function genFinallyUnwind(c, finalizer) {
+  // Unwind-path finally: an exception is in flight (flag set). Park its
+  // payload and clear the flag so the finalizer's own statements commit
+  // normally instead of being routed away by excRouteIfThrown; a throw
+  // inside the finalizer supersedes (it sets the flag again), otherwise
+  // the parked payload is restored and keeps unwinding.
+  const key = ensureExcSave(c);
+  const sv = rtVarLoad(c, 'exc:value');
+  rtVarStore(c, key, sv);
+  excSetFlag(c, false);
+  genStmt(c, finalizer);
+  if (c.fn.terminated) return;
+  const f = rtVarLoad(c, 'exc:active');
+  const Lnew = c.newLabel('XFN'), Lres = c.newLabel('XFR');
+  c.fn.br(f.reg, Lnew, Lres);
+  c.fn.block(Lnew);
+  excPropagate(c);
+  c.fn.block(Lres);
+  const sv2 = rtVarLoad(c, key);
+  rtVarStore(c, 'exc:value', sv2);
+  excSetFlag(c, true);
+  excPropagate(c);
+}
+export function excSetFlag(c, on) {
+  rtVarStore(c, 'exc:active', { reg: c.constI64(on ? 1 : 0), ty: BOOL });
+}
+export function excRouteIfThrown(c, v) {
+  // Called right after evaluating a value that is about to be returned or
+  // stored. If the exception flag is set, v is dropped and control routes
+  // to the innermost unwind block (or bails); otherwise emission continues
+  // in a fresh block with the flag known clear.
+  if (!G.excEnabled || c._excBailing || c.fn.terminated) return;
+  const f = rtVarLoad(c, 'exc:active');
+  const top = c.tryStack[c.tryStack.length - 1];
+  const Lnorm = c.newLabel('XN');
+  if (top) {
+    const Lth = c.newLabel('XT');
+    c.fn.br(f.reg, Lth, Lnorm);
+    c.fn.block(Lth);
+    if (v) c.dropV(v);
+    c.fn.jmp(top.unwind);
+    c.fn.block(Lnorm);
+    return;
+  }
+  // (the Lth block above is single-predecessor, so its jmp into the shared
+  // unwind block is state-consistent: the flag reg was dropped at Lth entry
+  // and v was dropped explicitly)
+  const Lb = c.newLabel('XB');
+  c.fn.br(f.reg, Lb, Lnorm);
+  c.fn.block(Lb);
+  if (v) c.dropV(v);
+  c._excBailing = true;
+  excBail(c);
+  c._excBailing = false;
+  c.fn.block(Lnorm);
+}
+
+export function takeLabels(c) {
+  const ls = c.pendingLabels;
+  c.pendingLabels = [];
+  return ls.length ? ls : null;
+}
+
 export function genBlock(c, stmts) {
   for (const st of stmts) {
     if (c.fn.terminated) break;
     genStmt(c, st);
+    excCheck(c);
   }
 }
 export function genStmt(c, st) {
@@ -5750,7 +7022,7 @@ export function genStmt(c, st) {
       const cond = t.ty.k === 'union' ? truthyTagged(c, t) : c.truthy(t);
       c.fn.br(cond, Lb, LeT);
       c.fn.block(Lb);
-      c.loops.push({ breakTo: Le, continueTo: Lc });
+      c.loops.push({ breakTo: Le, continueTo: Lc, labels: takeLabels(c) });
       c.pushScope(); genStmt(c, st.body); c.popScope();
       c.loops.pop();
       if (!c.fn.terminated) c.fn.jmp(Lc);
@@ -5763,7 +7035,7 @@ export function genStmt(c, st) {
       const Lb = c.newLabel('DB'), Lc = c.newLabel('DC'), Le = c.newLabel('DE');
       c.fn.jmp(Lb);
       c.fn.block(Lb);
-      c.loops.push({ breakTo: Le, continueTo: Lc });
+      c.loops.push({ breakTo: Le, continueTo: Lc, labels: takeLabels(c) });
       c.pushScope(); genStmt(c, st.body); c.popScope();
       c.loops.pop();
       if (!c.fn.terminated) c.fn.jmp(Lc);
@@ -5791,7 +7063,7 @@ export function genStmt(c, st) {
         c.fn.br(cond, Lb, LeT);
       } else c.fn.jmp(Lb);
       c.fn.block(Lb);
-      c.loops.push({ breakTo: Le, continueTo: Lu });
+      c.loops.push({ breakTo: Le, continueTo: Lu, labels: takeLabels(c) });
       genStmt(c, st.body);
       c.loops.pop();
       if (!c.fn.terminated) c.fn.jmp(Lu);
@@ -5806,16 +7078,31 @@ export function genStmt(c, st) {
     }
     case 'ForOfStatement': {
       const iter = genExpr(c, st.right);
-      if (iter.ty.k !== 'arr' && iter.ty.k !== 'tup') throw unsupported('FOR_OF', 'for-of over ' + iter.ty.k);
-      const elemTy = iter.ty.k === 'arr' ? iter.ty.elem : ANY;
+      if (iter.ty.k !== 'arr' && iter.ty.k !== 'tup' && iter.ty.k !== 'str') throw unsupported('FOR_OF', 'for-of over ' + iter.ty.k);
+      // strings iterate by byte (the string layer is byte-indexed, 6-5):
+      // each element is the 1-byte string at that offset
+      const elemTy = iter.ty.k === 'arr' ? iter.ty.elem
+        : iter.ty.k === 'str' ? STR
+        : (iter.ty.elems.length && iter.ty.elems.every(t => typeKey(t) === typeKey(iter.ty.elems[0]))) ? iter.ty.elems[0] : ANY;
       c.pushScope();
-      let elemInfo;
+      let elemInfo = null, patternDecl = null;
       if (st.left.type === 'VariableDeclaration') {
         const d = st.left.declarations[0];
-        if (!d || d.id.type !== 'Identifier') throw unsupported('DESTRUCTURING', 'for-of pattern');
-        elemInfo = c.allocVar(d.id.name, elemTy, {});
+        if (!d) throw unsupported('FOR_OF_TARGET', 'empty for-of declaration');
+        if (d.id.type === 'Identifier') {
+          elemInfo = c.allocVar(d.id.name, elemTy, {});
+        } else if (d.id.type === 'ArrayPattern' || d.id.type === 'ObjectPattern') {
+          elemInfo = c.allocVar(c.fresh('_fe'), elemTy, {});
+          const leafTys = declarePatternOnly(c, d.id, elemTy);
+          patternDecl = { pattern: d.id, leafTys };
+        } else throw unsupported('FOR_OF_TARGET', d.id.type);
       } else if (st.left.type === 'Identifier') {
         elemInfo = null;
+      } else if (st.left.type === 'ArrayPattern' || st.left.type === 'ObjectPattern') {
+        elemInfo = c.allocVar(c.fresh('_fe'), elemTy, {});
+        const leafTys = new Map();
+        patternLeafTypes(c, st.left, elemTy, leafTys);
+        patternDecl = { pattern: st.left, leafTys, assign: true };
       } else throw unsupported('FOR_OF_TARGET', st.left.type);
       const iSlot = c.fresh('s'); c.ins(iSlot + ' = stack_alloc 8');
       c.ins('store ' + iSlot + '+0, 0 as u64');
@@ -5830,12 +7117,31 @@ export function genStmt(c, st) {
       c.ins('!' + len);
       c.fn.br(more, Lb, LeT);
       c.fn.block(Lb);
-      const iF = c.fresh('r'); c.ins(iF + ' = sitofp ' + i + ' as f64');
-      c.ins('!' + i);
-      const elem = arrIndexRead(c, iter, iter.ty, { reg: iF, ty: NUM });
-      if (elemInfo) c.storeVar(elemInfo, elem);
+      let elem;
+      if (iter.ty.k === 'str') {
+        const i2 = c.fresh('r'); c.ins(i2 + ' = load ' + iSlot + '+0 as u64');
+        const a = c.fresh('r'); c.ins(a + ' = add ' + i2 + ', 1');
+        const r = c.fresh('r');
+        c.ins(r + ' = call @__ts_str_slice(' + iter.reg + ', ' + i2 + ', ' + a + ')');
+        c.ins('!' + i2); c.ins('!' + a); c.ins('!' + i);
+        elem = { reg: r, ty: STR };
+      } else if (iter.ty.k === 'tup' && elemTy.k !== 'any') {
+        elem = tupElemLoad(c, iter, i, elemTy);
+        c.ins('!' + i);
+      } else {
+        const iF = c.fresh('r'); c.ins(iF + ' = sitofp ' + i + ' as f64');
+        c.ins('!' + i);
+        elem = arrIndexRead(c, iter, iter.ty, { reg: iF, ty: NUM });
+      }
+      if (patternDecl) {
+        c.storeVar(elemInfo, elem);
+        const ev = c.loadVar(elemInfo);
+        bindPattern(c, patternDecl.pattern, ev, { kind: patternDecl.assign ? 'assign' : 'predecl', leafTys: patternDecl.leafTys });
+        c.dropV(ev);
+      }
+      else if (elemInfo) c.storeVar(elemInfo, elem);
       else { const t = resolveTarget(c, st.left); t.write(elem); if (t.baseReg) c.ins('!' + t.baseReg); }
-      c.loops.push({ breakTo: Le, continueTo: Lc + '_INC' });
+      c.loops.push({ breakTo: Le, continueTo: Lc + '_INC', labels: takeLabels(c) });
       genStmt(c, st.body);
       c.loops.pop();
       if (!c.fn.terminated) c.fn.jmp(Lc + '_INC');
@@ -5855,17 +7161,51 @@ export function genStmt(c, st) {
       return;
     }
     case 'BreakStatement': {
-      if (st.label) throw unsupported('LABELED', 'labeled break');
+      if (st.label) {
+        for (let i = c.loops.length - 1; i >= 0; i--) {
+          if (c.loops[i].labels && c.loops[i].labels.includes(st.label.name)) { c.fn.jmp(c.loops[i].breakTo); return; }
+        }
+        throw unsupported('LABELED', 'break to unknown label ' + st.label.name);
+      }
       const top = c.loops[c.loops.length - 1];
       if (!top) throw unsupported('BREAK', 'break outside loop');
       c.fn.jmp(top.breakTo);
       return;
     }
     case 'ContinueStatement': {
-      if (st.label) throw unsupported('LABELED', 'labeled continue');
+      if (st.label) {
+        for (let i = c.loops.length - 1; i >= 0; i--) {
+          if (c.loops[i].labels && c.loops[i].labels.includes(st.label.name)) {
+            if (!c.loops[i].continueTo) throw unsupported('LABELED_CONTINUE', 'continue to non-loop label ' + st.label.name);
+            c.fn.jmp(c.loops[i].continueTo);
+            return;
+          }
+        }
+        throw unsupported('LABELED', 'continue to unknown label ' + st.label.name);
+      }
       const top = c.loops[c.loops.length - 1];
       if (!top || !top.continueTo) throw unsupported('CONTINUE', 'continue outside loop');
       c.fn.jmp(top.continueTo);
+      return;
+    }
+    case 'LabeledStatement': {
+      const name = st.label.name;
+      if (st.body.type === 'BlockStatement') {
+        // labeled block: break <label> exits the block
+        const Lend = c.newLabel('LBE');
+        c.loops.push({ breakTo: Lend, continueTo: null, labels: [name] });
+        genStmt(c, st.body);
+        c.loops.pop();
+        if (!c.fn.terminated) c.fn.jmp(Lend);
+        c.fn.block(Lend);
+        return;
+      }
+      c.pendingLabels.push(name);
+      genStmt(c, st.body);
+      // if the body did not consume the label (not a loop/switch), the
+      // label was meaningless — JS still allows it on any statement
+      const ix = c.pendingLabels.indexOf(name);
+      if (ix >= 0) c.pendingLabels.splice(ix, 1);
       return;
     }
     case 'SwitchStatement': {
@@ -5887,12 +7227,16 @@ export function genStmt(c, st) {
         c.fn.br(eq, bodyT[i], Lnext);
         c.fn.block(Lnext);
       });
-      st.cases.forEach((cs, i) => { if (cs.test) { c.fn.block(bodyT[i]); c.fn.jmp(bodyLabels[i]); } });
+      // the default jump belongs to the last test block — emit it BEFORE
+      // opening the trampoline blocks (batch 2 fix: after them it landed
+      // inside the final trampoline = double terminator, and the last test
+      // block was left terminator-less)
       c.fn.jmp(defaultIdx >= 0 ? bodyLabels[defaultIdx] : Lend);
+      st.cases.forEach((cs, i) => { if (cs.test) { c.fn.block(bodyT[i]); c.fn.jmp(bodyLabels[i]); } });
       const outerContinue = c.loops.length ? c.loops[c.loops.length - 1].continueTo : null;
       st.cases.forEach((cs, i) => {
         c.fn.block(bodyLabels[i]);
-        c.loops.push({ breakTo: Lend, continueTo: outerContinue });
+        c.loops.push({ breakTo: Lend, continueTo: outerContinue, labels: takeLabels(c) });
         c.pushScope();
         genBlock(c, cs.consequent);
         c.popScope();
@@ -5903,14 +7247,76 @@ export function genStmt(c, st) {
       return;
     }
     case 'TryStatement': {
+      if (!G.excEnabled) {
+        // no throw anywhere in the program: catch is unreachable, finally
+        // is plain sequencing (batch 1 behavior)
+        genStmt(c, st.block);
+        if (st.finalizer) genStmt(c, st.finalizer);
+        return;
+      }
+      const hasCatch = !!st.handler;
+      const hasFinally = !!st.finalizer;
+      if (hasCatch && st.handler.param && st.handler.param.type !== 'Identifier')
+        throw unsupported('CATCH_PATTERN', 'catch parameter pattern');
+      const Lunwind = c.newLabel('XU'), Lend = c.newLabel('XE');
+      c.tryStack.push({ unwind: Lunwind });
       genStmt(c, st.block);
-      if (st.finalizer) genStmt(c, st.finalizer);
-      // catch blocks are unreachable in batch 1: every throw is rejected at
-      // source level (6-3 string-message surface undecided), and the runtime
-      // helpers do not raise catchable exceptions.
+      c.tryStack.pop();
+      if (!c.fn.terminated) {
+        if (hasFinally) genStmt(c, st.finalizer);
+        if (!c.fn.terminated) c.fn.jmp(Lend);
+      }
+      c.fn.block(Lunwind);
+      if (hasCatch) {
+        excSetFlag(c, false);
+        const val = rtVarLoad(c, 'exc:value');
+        const Lcu = hasFinally ? c.newLabel('XCU') : null;
+        if (hasFinally) c.tryStack.push({ unwind: Lcu });
+        c.pushScope();
+        if (st.handler.param) {
+          const info = c.allocVar(st.handler.param.name, NUM, {});
+          c.storeVar(info, val);
+        } else c.dropV(val);
+        genStmt(c, st.handler.body);
+        c.popScope();
+        if (hasFinally) c.tryStack.pop();
+        if (!c.fn.terminated) {
+          if (hasFinally) genStmt(c, st.finalizer);
+          if (!c.fn.terminated) c.fn.jmp(Lend);
+        }
+        if (hasFinally) {
+          // a throw inside the catch body lands here: finally runs, then
+          // the new exception keeps propagating
+          c.fn.block(Lcu);
+          genFinallyUnwind(c, st.finalizer);
+        }
+      } else {
+        // finally-only: run it under a cleared flag (payload parked),
+        // then keep propagating the pending throw
+        genFinallyUnwind(c, st.finalizer);
+      }
+      c.fn.block(Lend);
       return;
     }
-    case 'ThrowStatement': throw unsupported('ERROR_MESSAGE', 'throw (6-3)');
+    case 'ThrowStatement': {
+      const a = st.argument;
+      const at = a ? typeOfExpr(c, a) : UNDEF;
+      if ((a && a.type === 'NewExpression' && isId(a.callee, 'Error')) || at.k === 'str' || (at.k === 'lit' && at.base.k === 'str'))
+        throw new Reject('UNSUPPORTED_ERROR_MESSAGE', 'throw: string-message surface undecided (6-3)');
+      if (!a || !(at.k === 'num' || at.k === 'enum' || (at.k === 'lit' && at.base.k === 'num')))
+        throw unsupported('THROW_TYPE', 'throw of ' + (a ? at.k : 'nothing') + ' (only number payloads, 6-3)');
+      const v = genExpr(c, a);
+      rtVarStore(c, 'exc:value', v);
+      excSetFlag(c, true);
+      const top = c.tryStack[c.tryStack.length - 1];
+      if (top) {
+        const f = rtVarLoad(c, 'exc:active');
+        const Ldead = c.newLabel('XD');
+        excBrToUnwind(c, f.reg, top.unwind, Ldead);
+      }
+      excBail(c);
+      return;
+    }
     case 'ClassDeclaration': case 'TSEnumDeclaration': case 'TSInterfaceDeclaration':
     case 'TSTypeAliasDeclaration': case 'TSModuleDeclaration': case 'ImportDeclaration':
       return;
@@ -5920,12 +7326,414 @@ export function genStmt(c, st) {
     case 'ExportDefaultDeclaration':
       if (st.declaration && st.declaration.type !== 'Identifier') genStmt(c, st.declaration);
       return;
-    case 'LabeledStatement': throw unsupported('LABELED', 'labeled statement');
+    // LabeledStatement is handled earlier in this switch
     default: throw unsupported('STMT_' + st.type, 'statement form ' + st.type);
   }
 }
+// ---------------- destructuring (batch 2) ----------------
+// Patterns bind from an already-evaluated source value. Element/field
+// extraction is bounds-aware: a missing element reads as the undefined
+// sentinel (which is what triggers AssignmentPattern defaults). Note the
+// 6-2 sentinel merges null and undefined, so defaults also fire on null —
+// recorded divergence, same family as the sentinel decision itself.
+export function elemTyOf(srcTy, i) {
+  if (!srcTy) return ANY;
+  if (srcTy.k === 'arr') return srcTy.elem;
+  if (srcTy.k === 'tup') return srcTy.elems[i] || ANY;
+  if (srcTy.k === 'str') return STR;
+  return ANY;
+}
+export function patternLeafTypes(c, pattern, srcTy, out) {
+  if (!pattern) return;
+  switch (pattern.type) {
+    case 'Identifier': out.set(pattern, srcTy); return;
+    case 'MemberExpression': out.set(pattern, typeOfExpr(c, pattern)); return;
+    case 'AssignmentPattern': patternLeafTypes(c, pattern.left, srcTy, out); return;
+    case 'ArrayPattern':
+      pattern.elements.forEach((el, i) => {
+        if (!el) return;
+        if (el.type === 'RestElement') { out.set(el.argument, arrT(elemTyOf(srcTy, 0))); return; }
+        patternLeafTypes(c, el, elemTyOf(srcTy, i), out);
+      });
+      return;
+    case 'ObjectPattern': {
+      const used = new Set();
+      for (const p of pattern.properties) {
+        if (p.type === 'RestElement') {
+          out.set(p.argument, objRestType(c, srcTy, used));
+          return;
+        }
+        const kn = p.computed ? null : (p.key.name || (p.key.type === 'Literal' ? String(p.key.value) : null));
+        if (kn != null) used.add(kn);
+        patternLeafTypes(c, p.value, fieldTyOf(c, srcTy, kn), out);
+      }
+      return;
+    }
+    default: return;
+  }
+}
+export function fieldTyOf(c, srcTy, name) {
+  if (!srcTy || name == null) return ANY;
+  if (srcTy.k === 'obj') {
+    const fi = findField(srcTy.fields, name);
+    if (fi < 0) return UNDEF;
+    const f = srcTy.fields[fi];
+    return f.opt ? optT(f.ty) : f.ty;
+  }
+  if (srcTy.k === 'cls') {
+    const ci = findClass(c.fc, srcTy.name);
+    if (!ci) return ANY;
+    const lay = classLayout(ci);
+    const fi = lay.fields.findIndex(f => f.name === name);
+    if (fi < 0) return UNDEF;
+    const f = lay.fields[fi];
+    return fieldIsOpt(f) ? optT(fieldInner(f)) : f.ty;
+  }
+  return ANY;
+}
+export function objRestType(c, srcTy, used) {
+  let fields = null;
+  if (srcTy && srcTy.k === 'obj') fields = srcTy.fields;
+  else if (srcTy && srcTy.k === 'cls') { const ci = findClass(c.fc, srcTy.name); if (ci) fields = classLayout(ci).fields; }
+  if (!fields) return ANY;
+  const rest = fields.filter(f => f.symId == null && !used.has(f.name)).map(f => ({ name: f.name, ty: fieldInner(f), opt: fieldIsOpt(f) }));
+  return objT(rest);
+}
+export function undefValue(c, ty) {
+  if (ty && ty.k === 'opt') return { reg: c.undefSentinel(ty.inner), ty, present: c.constI64(0) };
+  return { reg: c.undefSentinel(ty || ANY), ty: ty || ANY };
+}
+export function extractElem(c, srcVal, i, elemTy) {
+  const srcTy = srcVal.ty;
+  if (srcTy.k === 'tup') {
+    if (i >= srcTy.elems.length) return undefValue(c, elemTy);
+    // load with the element's own type (arrIndexRead would load as ptr,
+    // which corrupts numeric elements at the LLVM backend)
+    const inner = elemTy.k === 'opt' ? elemTy.inner : elemTy;
+    const p = c.fresh('r');
+    c.ins(p + ' = ptr_add ' + srcVal.reg + ', ' + (i * 8));
+    const v = c.fresh('r');
+    c.ins(v + ' = load ' + p + '+0 as ' + saTy(inner));
+    c.ins('!' + p);
+    if (elemTy.k === 'opt') return { reg: v, ty: elemTy, present: c.constI64(1) };
+    return { reg: v, ty: elemTy };
+  }
+  if (srcTy.k === 'arr' || srcTy.k === 'str') {
+    const slot = c.fresh('s'); c.ins(slot + ' = stack_alloc 8');
+    const pslot = elemTy.k === 'opt' ? (() => { const s = c.fresh('s'); c.ins(s + ' = stack_alloc 8'); return s; })() : null;
+    const len = c.fresh('r'); c.ins(len + ' = load ' + srcVal.reg + '+0 as u64');
+    const ii = c.constI64(i);
+    const inb = c.fresh('r'); c.ins(inb + ' = ult ' + ii + ', ' + len);
+    c.ins('!' + len);
+    const Lr = c.newLabel('DER'), Lm = c.newLabel('DEM'), Lx = c.newLabel('DEX');
+    c.fn.br(inb, Lr, Lx);
+    c.fn.block(Lr);
+    let v;
+    if (srcTy.k === 'arr') {
+      const idxF = c.fresh('r'); c.ins(idxF + ' = sitofp ' + ii + ' as f64');
+      v = arrIndexRead(c, srcVal, srcTy, { reg: idxF, ty: NUM });
+    } else {
+      const a = c.fresh('r'); c.ins(a + ' = add ' + ii + ', 1');
+      const r = c.fresh('r');
+      c.ins(r + ' = call @__ts_str_slice(' + srcVal.reg + ', ' + ii + ', ' + a + ')');
+      c.ins('!' + a);
+      v = { reg: r, ty: STR };
+    }
+    c.ins('!' + ii);
+    c.ins('store ' + slot + '+0, ' + v.reg + ' as ' + saTy(elemTy.k === 'opt' ? elemTy.inner : elemTy));
+    c.ins('!' + v.reg);
+    if (pslot) { c.ins('store ' + pslot + '+0, ' + (v.present || '1') + ' as i64'); if (v.present) c.ins('!' + v.present); }
+    c.fn.jmp(Lm);
+    c.fn.block(Lx);
+    c.ins('!' + ii);
+    const z = undefValue(c, elemTy);
+    c.ins('store ' + slot + '+0, ' + z.reg + ' as ' + saTy(elemTy.k === 'opt' ? elemTy.inner : elemTy));
+    c.ins('!' + z.reg);
+    if (pslot) { c.ins('store ' + pslot + '+0, 0 as i64'); if (z.present) c.ins('!' + z.present); }
+    c.fn.jmp(Lm);
+    c.fn.block(Lm);
+    const out = c.fresh('r'); c.ins(out + ' = load ' + slot + '+0 as ' + saTy(elemTy.k === 'opt' ? elemTy.inner : elemTy));
+    if (pslot) { const p = c.fresh('r'); c.ins(p + ' = load ' + pslot + '+0 as i64'); return { reg: out, ty: elemTy, present: p }; }
+    return { reg: out, ty: elemTy };
+  }
+  throw unsupported('DESTRUCTURING_SRC', 'destructuring source of type ' + srcTy.k);
+}
+export function extractField(c, srcVal, name) {
+  const srcTy = srcVal.ty;
+  let fields = null, baseOff = 0;
+  if (srcTy.k === 'obj') { fields = srcTy.fields; baseOff = 0; }
+  else if (srcTy.k === 'cls') {
+    const ci = findClass(c.fc, srcTy.name);
+    if (!ci) throw unsupported('DESTRUCTURING_SRC', 'unknown class ' + srcTy.name);
+    fields = classLayout(ci).fields; baseOff = 8;
+  } else throw unsupported('DESTRUCTURING_SRC', 'field destructuring on ' + srcTy.k);
+  const fi = findField(fields, name);
+  if (fi < 0) return undefValue(c, UNDEF);
+  const f = fields[fi];
+  const off = baseOff + fieldOffset(fields, fi);
+  const inner = fieldInner(f);
+  const v = c.fresh('r');
+  c.ins(v + ' = load ' + srcVal.reg + '+' + off + ' as ' + saTy(inner));
+  if (fieldIsOpt(f)) {
+    const p = c.fresh('r');
+    c.ins(p + ' = load ' + srcVal.reg + '+' + (off + 8) + ' as i64');
+    return { reg: v, ty: optT(inner), present: p };
+  }
+  return { reg: v, ty: f.ty };
+}
+export function isUndefCond(c, val) {
+  // returns an i1 register: 1 iff val is the undefined sentinel of its type
+  const t = val.ty;
+  if (t.k === 'opt') { const r = c.fresh('r'); c.ins(r + ' = eq ' + (val.present || '1') + ', 0'); return r; }
+  if (t.k === 'num' || t.k === 'enum' || (t.k === 'lit' && t.base.k === 'num')) {
+    const b = c.fresh('r'); c.ins(b + ' = bitcast ' + val.reg + ' as i64');
+    const r = c.fresh('r'); c.ins(r + ' = eq ' + b + ', ' + UNDEF_NUM_BITS); c.ins('!' + b); return r;
+  }
+  if (t.k === 'bool') { const r = c.fresh('r'); c.ins(r + ' = eq ' + val.reg + ', -1'); return r; }
+  if (t.k === 'null' || t.k === 'undef') { const r = c.fresh('r'); c.ins(r + ' = 1'); return r; }
+  const r = c.fresh('r'); c.ins(r + ' = eq ' + val.reg + ', 0'); return r;
+}
+export function applyDefault(c, val, defNode, ty) {
+  if (!defNode) return val;
+  const cond = isUndefCond(c, val);
+  const slot = c.fresh('s'); c.ins(slot + ' = stack_alloc 8');
+  const pslot = ty.k === 'opt' ? (() => { const s = c.fresh('s'); c.ins(s + ' = stack_alloc 8'); return s; })() : null;
+  const inner = ty.k === 'opt' ? ty.inner : ty;
+  const Lt = c.newLabel('DDT'), Lf = c.newLabel('DDF'), Lm = c.newLabel('DDM');
+  c.fn.br(cond, Lt, Lf);
+  c.fn.block(Lt);
+  c.dropV(val);
+  let dv = genExpr(c, defNode);
+  dv = c.coerce(dv, ty);
+  c.ins('store ' + slot + '+0, ' + dv.reg + ' as ' + saTy(inner));
+  c.ins('!' + dv.reg);
+  if (pslot) { c.ins('store ' + pslot + '+0, ' + (dv.present || '1') + ' as i64'); if (dv.present) c.ins('!' + dv.present); }
+  c.fn.jmp(Lm);
+  c.fn.block(Lf);
+  c.ins('store ' + slot + '+0, ' + val.reg + ' as ' + saTy(inner));
+  c.ins('!' + val.reg);
+  if (pslot) { c.ins('store ' + pslot + '+0, ' + (val.present || '1') + ' as i64'); if (val.present) c.ins('!' + val.present); }
+  c.fn.jmp(Lm);
+  c.fn.block(Lm);
+  const out = c.fresh('r'); c.ins(out + ' = load ' + slot + '+0 as ' + saTy(inner));
+  if (pslot) { const p = c.fresh('r'); c.ins(p + ' = load ' + pslot + '+0 as i64'); return { reg: out, ty, present: p }; }
+  return { reg: out, ty };
+}
+export function arrPushVal(c, arrSlot, val, arrTy) {
+  const cur0 = c.fresh('r'); c.ins(cur0 + ' = load ' + arrSlot + '+0 as ptr');
+  const len = c.fresh('r'); c.ins(len + ' = load ' + cur0 + '+0 as u64');
+  const cap = c.fresh('r'); c.ins(cap + ' = load ' + cur0 + '+8 as u64');
+  const full = c.fresh('r'); c.ins(full + ' = eq ' + len + ', ' + cap);
+  c.ins('!' + cap);
+  const Lg = c.newLabel('PVG'), Lm = c.newLabel('PVM'), Lm0 = c.newLabel('PVM0');
+  c.fn.br(full, Lg, Lm0);
+  c.fn.block(Lm0);
+  c.ins('!' + cur0);
+  c.fn.jmp(Lm);
+  c.fn.block(Lg);
+  const grown = c.fresh('r');
+  c.ins(grown + ' = call @__ts_arr_grow(' + cur0 + ')');
+  c.ins('!' + cur0);
+  c.ins('store ' + arrSlot + '+0, ' + grown + ' as ptr');
+  c.ins('!' + grown);
+  c.fn.jmp(Lm);
+  c.fn.block(Lm);
+  const cur = c.fresh('r'); c.ins(cur + ' = load ' + arrSlot + '+0 as ptr');
+  const lenF = c.fresh('r'); c.ins(lenF + ' = sitofp ' + len + ' as f64');
+  c.ins('!' + len);
+  arrIndexWrite(c, { reg: cur, ty: arrTy }, arrTy, { reg: lenF, ty: NUM }, val);
+  c.ins('!' + cur);
+}
+export function extractRest(c, srcVal, fromIdx, elemTy) {
+  const arrTy = arrT(elemTy);
+  const arr = buildArray(c, [], elemTy);
+  const arrSlot = c.fresh('s'); c.ins(arrSlot + ' = stack_alloc 8');
+  c.ins('store ' + arrSlot + '+0, ' + arr + ' as ptr'); c.ins('!' + arr);
+  const srcTy = srcVal.ty;
+  const iSlot = c.fresh('s'); c.ins(iSlot + ' = stack_alloc 8');
+  c.ins('store ' + iSlot + '+0, ' + fromIdx + ' as u64');
+  const Lc = c.newLabel('DRC'), Lb = c.newLabel('DRB'), Le = c.newLabel('DRE');
+  c.fn.jmp(Lc);
+  c.fn.block(Lc);
+  const len = c.fresh('r');
+  if (srcTy.k === 'tup') c.ins(len + ' = ' + srcTy.elems.length);
+  else c.ins(len + ' = load ' + srcVal.reg + '+0 as u64');
+  const i = c.fresh('r'); c.ins(i + ' = load ' + iSlot + '+0 as u64');
+  const more = c.fresh('r'); c.ins(more + ' = ult ' + i + ', ' + len);
+  c.ins('!' + len);
+  c.fn.br(more, Lb, Le);
+  c.fn.block(Lb);
+  const iF = c.fresh('r'); c.ins(iF + ' = sitofp ' + i + ' as f64');
+  let elem;
+  if (srcTy.k === 'str') {
+    const i2 = c.fresh('r'); c.ins(i2 + ' = load ' + iSlot + '+0 as u64');
+    const a = c.fresh('r'); c.ins(a + ' = add ' + i2 + ', 1');
+    const r = c.fresh('r');
+    c.ins(r + ' = call @__ts_str_slice(' + srcVal.reg + ', ' + i2 + ', ' + a + ')');
+    c.ins('!' + i2); c.ins('!' + a); c.ins('!' + iF);
+    elem = { reg: r, ty: STR };
+  } else if (srcTy.k === 'tup') {
+    c.ins('!' + iF);
+    elem = tupElemLoad(c, srcVal, i, elemTy);
+  } else {
+    elem = arrIndexRead(c, srcVal, srcTy, { reg: iF, ty: NUM });
+    if (elem.ty !== elemTy && elemTy.k !== 'any') elem = { reg: elem.reg, ty: elemTy, present: elem.present };
+  }
+  arrPushVal(c, arrSlot, elem, arrTy);
+  const cur = c.fresh('r'); c.ins(cur + ' = load ' + iSlot + '+0 as u64');
+  const nx = c.fresh('r'); c.ins(nx + ' = add ' + cur + ', 1');
+  c.ins('!' + cur);
+  c.ins('store ' + iSlot + '+0, ' + nx + ' as u64');
+  c.ins('!' + nx);
+  c.ins('!' + i);
+  c.fn.jmp(Lc);
+  c.fn.block(Le);
+  c.ins('!' + i);
+  const out = c.fresh('r'); c.ins(out + ' = load ' + arrSlot + '+0 as ptr');
+  return { reg: out, ty: arrTy };
+}
+export function tupElemLoad(c, srcVal, iReg, elemTy) {
+  // dynamic-index tuple element load with the element's own type
+  // (arrIndexRead's tuple path loads as ptr, corrupting numeric elements)
+  const inner = elemTy.k === 'opt' ? elemTy.inner : elemTy;
+  const eo = c.fresh('r'); c.ins(eo + ' = mul ' + iReg + ', 8');
+  const p = c.fresh('r'); c.ins(p + ' = ptr_add ' + srcVal.reg + ', ' + eo);
+  c.ins('!' + eo);
+  const v = c.fresh('r');
+  c.ins(v + ' = load ' + p + '+0 as ' + saTy(inner));
+  c.ins('!' + p);
+  if (elemTy.k === 'opt') return { reg: v, ty: elemTy, present: c.constI64(1) };
+  return { reg: v, ty: elemTy };
+}
+export function extractObjRest(c, srcVal, used, restTy) {
+  const srcTy = srcVal.ty;
+  let fields = null, baseOff = 0;
+  if (srcTy.k === 'obj') { fields = srcTy.fields; baseOff = 0; }
+  else if (srcTy.k === 'cls') { const ci = findClass(c.fc, srcTy.name); if (!ci) throw unsupported('DESTRUCTURING_SRC', 'unknown class'); fields = classLayout(ci).fields; baseOff = 8; }
+  else throw unsupported('DESTRUCTURING_SRC', 'object rest on ' + srcTy.k);
+  const restFields = fields.filter(f => f.symId == null && !used.has(f.name));
+  const outTy = restTy && restTy.k === 'obj' ? restTy : objT(restFields.map(f => ({ name: f.name, ty: fieldInner(f), opt: fieldIsOpt(f) })));
+  const blk = c.fresh('r');
+  c.ins(blk + ' = alloc ' + Math.max(8, fieldsSize(outTy.fields)));
+  restFields.forEach((f, ri) => {
+    const srcOff = baseOff + fieldOffset(fields, fields.indexOf(f));
+    const dstOff = fieldOffset(outTy.fields, ri);
+    const inner = fieldInner(f);
+    const v = c.fresh('r');
+    c.ins(v + ' = load ' + srcVal.reg + '+' + srcOff + ' as ' + saTy(inner));
+    c.ins('store ' + blk + '+' + dstOff + ', ' + v + ' as ' + saTy(inner));
+    c.ins('!' + v);
+    if (fieldIsOpt(f)) {
+      const p = c.fresh('r');
+      c.ins(p + ' = load ' + srcVal.reg + '+' + (srcOff + 8) + ' as i64');
+      c.ins('store ' + blk + '+' + (dstOff + 8) + ', ' + p + ' as i64');
+      c.ins('!' + p);
+    }
+  });
+  return { reg: blk, ty: outTy };
+}
+export function bindPattern(c, pattern, srcVal, mode) {
+  // mode: {kind:'decl'|'rt'|'assign'|'predecl', prefix?, leafTys: Map}
+  const leaf = (node, val) => {
+    const ty = mode.leafTys.get(node) || val.ty;
+    const v = ty && ty.k !== 'any' ? c.coerce(val, ty) : val;
+    if (mode.kind === 'decl') {
+      const info = c.allocVar(node.name, ty || ANY, { cell: c.capturedNames ? c.capturedNames.has(node.name) : false });
+      c.storeVar(info, v);
+    } else if (mode.kind === 'predecl') {
+      const info = c.lookup(node.name);
+      if (!info) throw unsupported('DESTRUCTURING', 'predeclared binding missing for ' + node.name);
+      c.storeVar(info, v);
+    } else if (mode.kind === 'rt') {
+      rtVarStore(c, mode.prefix + node.name, v);
+    } else { // assign
+      const t = resolveTarget(c, node);
+      t.write(v);
+      if (t.baseReg) c.ins('!' + t.baseReg);
+    }
+  };
+  const rec = (pat, val) => {
+    switch (pat.type) {
+      case 'Identifier': case 'MemberExpression': leaf(pat, val); return;
+      case 'AssignmentPattern': {
+        const ty = mode.leafTys.get(pat.left) || val.ty;
+        const dv = applyDefault(c, val, pat.right, ty);
+        rec(pat.left, dv);
+        return;
+      }
+      case 'ArrayPattern': {
+        pat.elements.forEach((el, i) => {
+          if (!el) return;
+          if (el.type === 'RestElement') {
+            const restTy = mode.leafTys.get(el.argument) || arrT(elemTyOf(val.ty, 0));
+            const rv = extractRest(c, val, i, restTy.k === 'arr' ? restTy.elem : ANY);
+            rec(el.argument, rv);
+            return;
+          }
+          const ev = extractElem(c, val, i, elemTyOf(val.ty, i));
+          rec(el, ev);
+        });
+        return;
+      }
+      case 'ObjectPattern': {
+        const used = new Set();
+        for (const p of pat.properties) {
+          if (p.type === 'RestElement') {
+            const restTy = mode.leafTys.get(p.argument);
+            const rv = extractObjRest(c, val, used, restTy);
+            rec(p.argument, rv);
+            return;
+          }
+          if (p.computed) throw unsupported('DESTRUCTURING_COMPUTED', 'computed key in object pattern');
+          const kn = p.key.name || (p.key.type === 'Literal' ? String(p.key.value) : null);
+          if (kn == null) throw unsupported('DESTRUCTURING_KEY', 'object pattern key');
+          used.add(kn);
+          const fv = extractField(c, val, kn);
+          rec(p.value, fv);
+        }
+        return;
+      }
+      default: throw unsupported('DESTRUCTURING', 'pattern form ' + pat.type);
+    }
+  };
+  rec(pattern, srcVal);
+}
+export function declarePatternOnly(c, pattern, srcTy) {
+  const leafTys = new Map();
+  patternLeafTypes(c, pattern, srcTy, leafTys);
+  const walkP = (pat) => {
+    switch (pat.type) {
+      case 'Identifier': {
+        const ty = leafTys.get(pat) || ANY;
+        c.allocVar(pat.name, ty, { cell: c.capturedNames ? c.capturedNames.has(pat.name) : false });
+        return;
+      }
+      case 'AssignmentPattern': walkP(pat.left); return;
+      case 'ArrayPattern': for (const el of pat.elements) { if (!el) continue; walkP(el.type === 'RestElement' ? el.argument : el); } return;
+      case 'ObjectPattern': for (const p of pat.properties) walkP(p.type === 'RestElement' ? p.argument : p.value); return;
+      default: throw unsupported('DESTRUCTURING', 'pattern form ' + pat.type);
+    }
+  };
+  walkP(pattern);
+  return leafTys;
+}
+
 export function genVarDecl(c, st) {
   for (const d of st.declarations) {
+    if (d.id.type === 'ArrayPattern' || d.id.type === 'ObjectPattern') {
+      if (!d.init) throw unsupported('DESTRUCTURING_NOINIT', 'destructuring declaration without initializer');
+      const srcTy = d.id.typeAnnotation ? resolveTypeNode(d.id.typeAnnotation.typeAnnotation, c.fc, new Set()) : typeOfExpr(c, d.init);
+      let v;
+      if ((srcTy.k === 'tup' || srcTy.k === 'arr') && d.init.type === 'ArrayExpression') v = genArrayLiteral(c, d.init, srcTy);
+      else if (d.init.type === 'ObjectExpression' && srcTy.k === 'obj') v = genObjectLiteral(c, d.init, srcTy);
+      else v = genExpr(c, d.init);
+      const leafTys = new Map();
+      patternLeafTypes(c, d.id, srcTy, leafTys);
+      excRouteIfThrown(c, v);
+      bindPattern(c, d.id, v, { kind: 'decl', leafTys });
+      c.dropV(v);
+      continue;
+    }
     if (d.id.type !== 'Identifier') throw unsupported('DESTRUCTURING', 'destructuring declaration');
     const name = d.id.name;
     let ty = ANY;
@@ -5941,6 +7749,7 @@ export function genVarDecl(c, st) {
       else if (d.init.type === 'ObjectExpression' && ty.k === 'obj') v = genObjectLiteral(c, d.init, ty);
       else if ((d.init.type === 'ArrowFunctionExpression' || d.init.type === 'FunctionExpression') && ty.k === 'fn') v = genFnValueInternal(c, d.init, ty, null);
       else v = genExpr(c, d.init);
+      excRouteIfThrown(c, v);
       c.storeVar(info, v);
     } else {
       const z = zeroValue(c, ty);
@@ -6126,11 +7935,12 @@ export function collectNamespaces(fc, stmts, prefix) {
 export function collectRtVars(fc) {
   const probeFn = new Fn('__probe', [], 'void');
   const probe = new Ctx(fc, { fn: probeFn, retTy: VOID });
-  const regVar = (key, name, idNode, initNode) => {
+  const regVar = (key, name, idNode, initNode, ambient, forcedTy) => {
     let ty = ANY;
-    if (idNode && idNode.typeAnnotation) ty = resolveTypeNode(idNode.typeAnnotation.typeAnnotation, fc, new Set());
+    if (forcedTy) ty = forcedTy;
+    else if (idNode && idNode.typeAnnotation) ty = resolveTypeNode(idNode.typeAnnotation.typeAnnotation, fc, new Set());
     else if (initNode) ty = typeOfExpr(probe, initNode);
-    G.rtVars.set(key, { key, ty, initNode, fc, name });
+    G.rtVars.set(key, { key, ty, initNode, fc, name, ambient: !!ambient });
     rtSlot(key);
     if (ty.k === 'opt') rtSlot(key + '#p');
   };
@@ -6138,7 +7948,17 @@ export function collectRtVars(fc) {
     for (const st of stmts) {
       if (st.type === 'VariableDeclaration') {
         for (const d of st.declarations) {
-          if (d.id.type === 'Identifier') regVar(keyPrefix + d.id.name, d.id.name, d.id, d.init);
+          if (d.id.type === 'Identifier') regVar(keyPrefix + d.id.name, d.id.name, d.id, d.init, st.declare && !d.init);
+          else if (d.id.type === 'ArrayPattern' || d.id.type === 'ObjectPattern') {
+            // destructured module vars: register each leaf so later reads
+            // resolve; leaf types come from the init expression's shape
+            const initTy = d.init ? typeOfExpr(probe, d.init) : ANY;
+            const leaves = new Map();
+            patternLeafTypes(probe, d.id, initTy, leaves);
+            for (const [leafNode, lty] of leaves) {
+              if (leafNode.type === 'Identifier') regVar(keyPrefix + leafNode.name, leafNode.name, null, null, false, lty);
+            }
+          }
         }
       } else if (st.type === 'ExportNamedDeclaration' && st.declaration) {
         visitVars([st.declaration], keyPrefix, nsQn);
@@ -6302,6 +8122,14 @@ export function genMain(entryFc) {
     const c2 = fileCtx(fc, fn);
     genSegment(c2, fc.program.body, 'mod:' + fc.prefix + ':', null);
   }
+  if (G.excEnabled) {
+    // uncaught throw at top level: loud exit 1 via the L_TS_UNCAUGHT block
+    if (!fn.terminated) fn.jmp('L_TS_OK');
+    fn.block('L_TS_UNCAUGHT');
+    mc.ins('!rt');
+    mc.ins('return 1');
+    fn.block('L_TS_OK');
+  }
   mc.ins('!rt');
   mc.ins('return 0');
   return fn;
@@ -6329,6 +8157,20 @@ export function genSegment(c, stmts, keyPrefix, nsQn) {
     switch (st.type) {
       case 'VariableDeclaration':
         for (const d of st.declarations) {
+          if (d.id.type === 'ArrayPattern' || d.id.type === 'ObjectPattern') {
+            if (!d.init) continue;
+            const srcTy = d.id.typeAnnotation ? resolveTypeNode(d.id.typeAnnotation.typeAnnotation, c.fc, new Set()) : typeOfExpr(c, d.init);
+            let pv;
+            if ((srcTy.k === 'tup' || srcTy.k === 'arr') && d.init.type === 'ArrayExpression') pv = genArrayLiteral(c, d.init, srcTy);
+            else if (d.init.type === 'ObjectExpression' && srcTy.k === 'obj') pv = genObjectLiteral(c, d.init, srcTy);
+            else pv = genExpr(c, d.init);
+            const leafTys = new Map();
+            patternLeafTypes(c, d.id, srcTy, leafTys);
+            excRouteIfThrown(c, pv);
+            bindPattern(c, d.id, pv, { kind: 'rt', prefix: keyPrefix, leafTys });
+            c.dropV(pv);
+            continue;
+          }
           if (d.id.type !== 'Identifier') throw unsupported('DESTRUCTURING', 'top-level destructuring');
           const key = keyPrefix + d.id.name;
           const info = G.rtVars.get(key);
@@ -6338,6 +8180,7 @@ export function genSegment(c, stmts, keyPrefix, nsQn) {
           else if (d.init.type === 'ObjectExpression' && info.ty.k === 'obj') v = genObjectLiteral(c, d.init, info.ty);
           else if ((d.init.type === 'ArrowFunctionExpression' || d.init.type === 'FunctionExpression') && info.ty.k === 'fn') v = genFnValueInternal(c, d.init, info.ty, null);
           else v = genExpr(c, d.init);
+          excRouteIfThrown(c, v);
           rtVarStore(c, key, v);
         }
         break;
@@ -6356,10 +8199,24 @@ export function genSegment(c, stmts, keyPrefix, nsQn) {
       default:
         genStmt(c, st);
     }
+    excCheck(c);
   }
 }
 export function translate(entryPath) {
   const entryFc = loadFile(path.resolve(entryPath));
+  // batch 2: the exception machinery is emitted only when some loaded file
+  // can throw — programs without throws keep byte-identical batch-1 output.
+  G.excEnabled = false;
+  for (const fc of G.files.values()) {
+    for (const n of walkAll(fc.program)) {
+      if (n.type === 'ThrowStatement') { G.excEnabled = true; break; }
+    }
+    if (G.excEnabled) break;
+  }
+  if (G.excEnabled) {
+    if (!G.rtVars.has('exc:active')) { G.rtVars.set('exc:active', { key: 'exc:active', ty: BOOL, initNode: null, fc: entryFc, name: 'exc:active' }); rtSlot('exc:active'); }
+    if (!G.rtVars.has('exc:value')) { G.rtVars.set('exc:value', { key: 'exc:value', ty: NUM, initNode: null, fc: entryFc, name: 'exc:value' }); rtSlot('exc:value'); }
+  }
   let mainFn = null;
   for (let iter = 0; iter < 4; iter++) {
     const litBefore = G.strLits.length;
