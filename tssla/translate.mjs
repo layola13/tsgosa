@@ -9425,7 +9425,14 @@ export class Ctx {
     }
     if (typeKey(val.ty) === typeKey(t)) return val;
     if (t.k === 'any' && val.ty.k !== 'any') return { reg: this.boxAny(val), ty: ANY };
-    if (val.ty.k === 'any' && t.k !== 'any') {
+    // (pidx-census) any into a union: if no member is any, the value cannot
+    // be placed in the {idx, payload} box without a runtime tag dispatch the
+    // translator does not implement - the generic unbox below would load the
+    // payload as a pointer and mislabel it (ternary I01/I02 segfault, U01).
+    // Reject. If a member IS any, fall through to the union branch below,
+    // which boxes it correctly (U02 / ternary with an any member).
+    if (val.ty.k === 'any' && t.k === 'union' && !t.opts.some(o => o.k === 'any')) throw unsupported('ANY_ESCAPE', 'any value into union type without an any member (6-7)');
+    if (val.ty.k === 'any' && t.k !== 'any' && t.k !== 'union') {
       // unbox: payload at +8 (only valid via explicit `as` gate or internal flow)
       if (t.k === 'obj' || t.k === 'arr') {
         // tag guard: a miscast value yields a zero/empty value instead of a wild pointer (016)
@@ -9524,7 +9531,17 @@ export class Ctx {
       this.ins('!' + val.reg);
       return { reg: out, ty: t };
     }
-    if (val.ty.k === 'arr' && t.k === 'arr') return { reg: val.reg, ty: t };
+    if (val.ty.k === 'arr' && t.k === 'arr') {
+      // (pidx-census) array slots are laid out per the element type: num[]
+      // stores raw f64, any[] stores tagged-pair pointers. Relabelling one
+      // as the other leaves slots misread - arr[i] loads f64 bits as a
+      // pointer and anyToStr segfaults (p_idx), or loads a pointer as f64
+      // and prints garbage (C05/F04). The translator cannot rebox elements,
+      // so reject when any is involved in the element change. Use `as` to
+      // convert element-by-element explicitly.
+      if (typeKey(val.ty.elem) !== typeKey(t.elem) && (val.ty.elem.k === 'any' || t.elem.k === 'any')) throw unsupported('ANY_ESCAPE', 'array element type changes across any boundary (6-7)');
+      return { reg: val.reg, ty: t };
+    }
     if (val.ty.k === 'tup' && t.k === 'arr') {
       const elems = val.ty.elems.map((et, i) => {
         const ev = this.fresh('r');
@@ -9628,6 +9645,11 @@ export class Ctx {
         if (val.reg) this.ins('!' + val.reg);
         return c;
       }
+      case 'any':
+        // (pidx-census) an any value is a tagged-pair pointer, always
+        // non-null - the default branch below judged every any truthy
+        // (B03/I06b/I07b/I10b silent). Dispatch on the inner tag instead.
+        return truthyTagged(this, val);
       default:
         this.ins(c + ' = ne ' + val.reg + ', 0'); this.ins('!' + val.reg); return c;
     }
@@ -10967,6 +10989,11 @@ export function genLogical(c, e) {
     return out;
   }
   // && / ||
+  // (pidx-census) a bare any operand cannot be carried through the union
+  // result slot - coerce(any->union) would load the payload as a pointer
+  // (A16/A17/A26/A27/I04/I05 build trap). Reject; use `as` to narrow the
+  // operand to a concrete type explicitly.
+  if (l.ty.k === 'any' || typeOfExpr(c, e.right).k === 'any') throw unsupported('ANY_ESCAPE', 'logical operator on any (6-7)');
   const resTy = mergeTypes(typeOfExpr(c, e.left), typeOfExpr(c, e.right));
   if (resTy.k === 'any') throw unsupported('ANY_ESCAPE', 'logical operator on any (6-7)');
   const slot = c.fresh('s'); c.ins(slot + ' = stack_alloc 8');
@@ -11009,7 +11036,14 @@ export function truthyTagged(c, v) {
     const eq = c.fresh('r'); c.ins(eq + ' = eq ' + tag + ', ' + i);
     const Lcase = c.newLabel('TTC'), Lnext = c.newLabel('TTN');
     const isLast = i === opts.length - 1;
-    c.fn.br(eq, Lcase, isLast ? Lend : Lnext);
+    // (pidx-census) the last opt must not br directly to Lend: br drops
+    // `eq` at BOTH targets, but Lend is also reached from every case block
+    // (where eq is already dropped) - a double free the backend rejects
+    // (UnknownRegister; truthyTagged was broken for every multi-opt value,
+    // unions included). Route the miss through a fresh block that drops eq
+    // once, then jumps to Lend.
+    let Lmiss = null;
+    if (isLast) { Lmiss = c.newLabel('TTM'); c.fn.br(eq, Lcase, Lmiss); } else c.fn.br(eq, Lcase, Lnext);
     c.fn.block(Lcase);
     let t = null;
     const ok = o.k === 'lit' ? o.base.k : o.k;
@@ -11030,7 +11064,7 @@ export function truthyTagged(c, v) {
     c.ins('store ' + resSlot + '+0, ' + tv + ' as i64');
     c.ins('!' + tv);
     c.fn.jmp(Lend);
-    if (!isLast) c.fn.block(Lnext);
+    if (isLast) { c.fn.block(Lmiss); c.fn.jmp(Lend); } else c.fn.block(Lnext);
   });
   c.fn.block(Lend);
   c.ins('!' + tag);
@@ -11173,6 +11207,9 @@ export function genUnary(c, e) {
       return { reg: out, ty: BOOL };
     }
     case '~': {
+      // (pidx-census) fptosi on a tagged-pair pointer is meaningless (B04
+      // build trap). Reject; use `as` to narrow to number explicitly.
+      if (v.ty.k === 'any') throw unsupported('ANY_ESCAPE', 'unary ~ on any (6-7)');
       const a = c.fresh('r'); c.ins(a + ' = fptosi ' + v.reg + ' as i64'); c.ins('!' + v.reg);
       const n = c.fresh('r'); c.ins(n + ' = not ' + a); c.ins('!' + a);
       const out = c.fresh('r'); c.ins(out + ' = sitofp ' + n + ' as f64'); c.ins('!' + n);
@@ -11310,6 +11347,10 @@ export function memberTarget(c, node, base) {
   throw unsupported('MEMBER_WRITE', 'member write on ' + bt.k);
 }
 export function arrIndexRead(c, base, bt, idx) {
+  // (pidx-census) an any index is a tagged-pair pointer; fptosi on it is
+  // garbage and reads out of bounds (E06/E07 segfault). Reject; use `as`
+  // to narrow the index to number explicitly.
+  if (idx.ty.k === 'any') throw unsupported('ANY_ESCAPE', 'array index of any type (6-7)');
   const ii = c.fresh('r');
   c.ins(ii + ' = fptosi ' + idx.reg + ' as i64');
   c.ins('!' + idx.reg);
@@ -11344,6 +11385,8 @@ export function arrIndexRead(c, base, bt, idx) {
   return { reg: v, ty: bt.elem };
 }
 export function arrIndexWrite(c, base, bt, idx, val) {
+  // (pidx-census) see arrIndexRead: an any index is a tagged-pair pointer.
+  if (idx.ty.k === 'any') throw unsupported('ANY_ESCAPE', 'array index of any type (6-7)');
   val = c.coerce(val, bt.k === 'arr' ? bt.elem : ANY);
   const ii = c.fresh('r');
   c.ins(ii + ' = fptosi ' + idx.reg + ' as i64');
@@ -11430,6 +11473,10 @@ export function genAssign(c, e) {
 export function genUpdate(c, e) {
   const t = resolveTarget(c, e.argument);
   const cur = t.read();
+  // (pidx-census) ++/-- does fadd/fsub on the register; on a tagged-pair
+  // pointer (any) or a union box that is meaningless (F08 build trap).
+  // Reject; use `as` to narrow to number explicitly.
+  if (cur.ty.k === 'any' || cur.ty.k === 'union') throw unsupported('ANY_ESCAPE', 'update operator on any (6-7)');
   const inner = cur.ty.k === 'opt' ? { reg: cur.reg, ty: cur.ty.inner } : cur;
   if (cur.present) c.ins('!' + cur.present);
   const nv = c.fresh('r');
@@ -11929,7 +11976,17 @@ export function evalArgs(c, fnTy, argNodes) {
         out.push([v.reg]);
         continue;
       }
-      v = genExpr(c, argNodes[i]);
+      // (pidx-census) an array literal that would infer as any[] (empty, or
+      // all-any elements) must take its element type from the param: an empty
+      // literal has no slots to misread, so relabelling it any[]->T[] is a
+      // false positive of the any-boundary check (gate-0 F1 isSortedArray([])).
+      // Only when the literal infers as any[] - a concrete literal such as
+      // [1,2] keeps its own type and still goes through the check (C04/E02).
+      if (argNodes[i].type === 'ArrayExpression' && p.ty.k === 'arr') {
+        const st = typeOfExpr(c, argNodes[i]);
+        if (st.k === 'arr' && st.elem.k === 'any') v = genArrayLiteral(c, argNodes[i], p.ty);
+        else v = genExpr(c, argNodes[i]);
+      } else v = genExpr(c, argNodes[i]);
       out.push(coerceArg(c, v, p));
     } else {
       out.push(sentinelArg(c, p));
@@ -16434,6 +16491,12 @@ export function genReturn(c, st) {
     genReturnValue(c, genObjectLiteral(c, st.argument, c.retTy));
     return;
   }
+  // (pidx-census) as in evalArgs: a returned array literal that would infer
+  // as any[] takes its element type from the declared return type.
+  if (st.argument && st.argument.type === 'ArrayExpression' && c.retTy.k === 'arr') {
+    const st2 = typeOfExpr(c, st.argument);
+    if (st2.k === 'arr' && st2.elem.k === 'any') { genReturnValue(c, genArrayLiteral(c, st.argument, c.retTy)); return; }
+  }
   genReturnValue(c, st.argument ? genExpr(c, st.argument) : null);
 }
 export function genReturnValue(c, v0) {
@@ -16852,6 +16915,9 @@ export function genStmt(c, st) {
     }
     case 'SwitchStatement': {
       const disc = genExpr(c, st.discriminant);
+      // (pidx-census) strictEq on a tagged-pair pointer is meaningless
+      // (I08 build trap). Reject; use `as` to narrow the discriminant.
+      if (disc.ty.k === 'any') throw unsupported('ANY_ESCAPE', 'switch on any (6-7)');
       const discSlot = c.fresh('s'); c.ins(discSlot + ' = stack_alloc 8');
       c.ins('store ' + discSlot + '+0, ' + disc.reg + ' as ' + saTy(disc.ty));
       c.ins('!' + disc.reg);
@@ -16864,6 +16930,9 @@ export function genStmt(c, st) {
         if (!cs.test) return;
         const dv = c.fresh('r'); c.ins(dv + ' = load ' + discSlot + '+0 as ' + saTy(disc.ty));
         const tv = genExpr(c, cs.test);
+        // (pidx-census) a case test of any type is a tagged-pair pointer;
+        // strictEq on it is meaningless (I09 build trap). Reject.
+        if (tv.ty.k === 'any') throw unsupported('ANY_ESCAPE', 'switch case of any type (6-7)');
         const eq = strictEq(c, { reg: dv, ty: disc.ty }, tv, false);
         const Lnext = c.newLabel('SWN');
         c.fn.br(eq, bodyT[i], Lnext);
