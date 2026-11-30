@@ -681,6 +681,18 @@ export function collectFileDecls(fc) {
             if (d.id.type === 'Identifier' && d.init && d.init.type === 'CallExpression' && isId(d.init.callee, 'Symbol')) {
               if (!fc.symbols.has(d.id.name)) fc.symbols.set(d.id.name, G.symDecls++);
             }
+            // (export-const-bridge) module-level `const f = (...) => ...` or
+            // `const f = function (...) {...}`: register as a function so the
+            // name binds across modules exactly like `export function`
+            // (findFunction already follows fc.imports). `let`/`var` are
+            // excluded: they can be reassigned, so the function identity is
+            // not fixed and the value must stay a runtime closure. Async /
+            // generator inits are rejected by rejectScan before emission.
+            if (st.kind === 'const' && d.id.type === 'Identifier' && d.init &&
+                (d.init.type === 'ArrowFunctionExpression' || d.init.type === 'FunctionExpression')) {
+              const cname = nsPrefix ? nsPrefix + '_' + d.id.name : d.id.name;
+              registerFunction(fc, cname, d.init, nsInfo);
+            }
           }
           break;
       }
@@ -10082,9 +10094,23 @@ export function findEnum(fc, name) {
   }
   return null;
 }
-export function rtVarOf(fc, name) {
+export function rtVarOf(fc, name, followImports = true) {
   const key = 'mod:' + fc.prefix + ':' + name;
-  return G.rtVars.get(key) || null;
+  const rv = G.rtVars.get(key);
+  if (rv) return rv;
+  // cross-module read of an imported module-level binding: the exporting
+  // file's segment initializer (genMain, load order) already materialised
+  // the slot, so resolve the name through fc.imports. Writes must NOT use
+  // this path (imported bindings are read-only): the assignment resolver
+  // passes followImports=false and keeps UNBOUND_ASSIGN.
+  if (followImports && fc.imports && fc.imports.has(name)) {
+    const im = fc.imports.get(name);
+    if (im.kind === 'value') {
+      const key2 = 'mod:' + im.fc.prefix + ':' + im.imported;
+      return G.rtVars.get(key2) || null;
+    }
+  }
+  return null;
 }
 export function inferTypeArgs(c, callNode, fd) {
   // explicit type arguments on the call, else infer from argument types
@@ -11179,7 +11205,7 @@ export function resolveTarget(c, node) {
         },
       };
     }
-    const rv = rtVarOf(c.fc, name);
+    const rv = rtVarOf(c.fc, name, false);
     if (rv) return { ty: rv.ty, read: () => rtVarLoad(c, rv.key), write: (val) => rtVarStore(c, rv.key, val) };
     throw unsupported('UNBOUND_ASSIGN', 'assignment to unbound ' + name);
   }
