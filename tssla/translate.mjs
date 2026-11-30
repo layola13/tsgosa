@@ -9414,6 +9414,7 @@ export class Ctx {
     const t = target;
     if (t.k === 'tp' || val.ty.k === 'tp') return { reg: val.reg, ty: t, present: val.present };
     if ((val.ty.k === 'undef' || val.ty.k === 'null') && t.k !== 'opt' && t.k !== 'any' && t.k !== 'union') {
+      if (val.ty.k === t.k) return val; // already the target type; a fresh sentinel here would leak val.reg (gap #2)
       // undefined/null flowing into a scalar slot (e.g. an explicit undefined
       // argument for a defaulted parameter): use the sentinel / JS conversion
       if (t.k === 'num' || t.k === 'enum') {
@@ -9865,6 +9866,7 @@ export function typeOfExpr(c, e) {
     case 'NewExpression': {
       if (e.callee.type === 'Identifier') {
         if (e.callee.name === 'Date') return { k: 'date' };
+        if (e.callee.name === 'Array') return typeOfArrayCtor(c, e);
         if (findClass(c.fc, e.callee.name)) {
           const targs = ((e.typeArguments && e.typeArguments.params) || []).map(a => resolveTypeNode(a, c.fc, new Set()));
           return clsT(e.callee.name, targs.length ? targs : null);
@@ -9976,6 +9978,39 @@ export function typeOfMember(c, e) {
     default: return ANY;
   }
 }
+
+// ---------------- Array constructor typing (gap #2) ----------------
+// Static type of an Array(...) / new Array(...) call. A bare length form
+// types as arrT(ANY) — the element type is fixed by its immediate use
+// (Array(n).fill(v) re-types via the fill case in typeOfCall's arr switch).
+export function typeOfArrayCtor(c, e) {
+  const args = e.arguments || [];
+  if (!args.length) return arrT(ANY);
+  if (args.length === 1) {
+    const at = typeOfExpr(c, args[0]);
+    if (at.k === 'num' || at.k === 'enum' || (at.k === 'lit' && at.base && at.base.k === 'num')) return arrT(ANY);
+    return arrT(at.k === 'lit' ? at.base : at);
+  }
+  let m = typeOfExpr(c, args[0]);
+  for (let i = 1; i < args.length; i++) m = mergeTypes(m, typeOfExpr(c, args[i]));
+  return arrT(m.k === 'lit' ? m.base : m);
+}
+export function typeOfArrayFrom(c, e) {
+  const args = e.arguments || [];
+  const src = args[0];
+  const mapfn = args[1];
+  if (!src) return arrT(ANY);
+  const srcTy = typeOfExpr(c, src);
+  if (mapfn) {
+    const srcElem = srcTy.k === 'arr' ? srcTy.elem : UNDEF;
+    annotateCbParams(mapfn, [{ ty: srcElem }, { ty: NUM }, { ty: srcTy }]);
+    const ct = typeOfExpr(c, mapfn);
+    return arrT(ct.k === 'fn' ? ct.ret : ANY);
+  }
+  if (srcTy.k === 'arr') return srcTy;
+  return arrT(UNDEF);
+}
+
 export function typeOfCall(c, e) {
   const callee = e.callee;
   if (callee.type === 'Identifier') {
@@ -9983,6 +10018,7 @@ export function typeOfCall(c, e) {
     if (callee.name === 'Number') return NUM;
     if (callee.name === 'Boolean') return BOOL;
     if (callee.name === 'Symbol') return SYM;
+    if (callee.name === 'Array') return typeOfArrayCtor(c, e);
     if (callee.name === 'parseInt' || callee.name === 'parseFloat') return NUM;
     if (callee.name === 'isNaN' || callee.name === 'isFinite') return BOOL;
     if (callee.name === 'encodeURIComponent' || callee.name === 'decodeURIComponent') return STR;
@@ -10046,6 +10082,18 @@ export function typeOfCall(c, e) {
         return ANY;
       }
       if (callee.object.name === 'Date') return NUM;
+      if (callee.object.name === 'Array') {
+        if (mn === 'isArray') return BOOL;
+        if (mn === 'from') return typeOfArrayFrom(c, e);
+        if (mn === 'of') {
+          const ts = (e.arguments || []).map(a => typeOfExpr(c, a));
+          if (!ts.length) return arrT(ANY);
+          let m = ts[0];
+          for (let i = 1; i < ts.length; i++) m = mergeTypes(m, ts[i]);
+          return arrT(m.k === 'lit' ? m.base : m);
+        }
+        return ANY;
+      }
       if (callee.object.name === 'console') return VOID;
     }
     if (ot.k === 'date') return mn === 'toISOString' ? STR : NUM;
@@ -10064,6 +10112,15 @@ export function typeOfCall(c, e) {
         case 'flatMap': { const cb = e.arguments && e.arguments[0]; if (cb) annotateCbParams(cb, [{ ty: ot.elem }, { ty: NUM }, { ty: ot }]); const ct = cb ? typeOfExpr(c, cb) : ANY; return arrT(ct.k === 'fn' && ct.ret.k === 'arr' ? ct.ret.elem : ANY); }
         case 'reduce': case 'reduceRight': return e.arguments && e.arguments.length > 1 ? typeOfExpr(c, e.arguments[1]) : ot.elem;
         case 'forEach': return VOID;
+        case 'fill': {
+          // Array(n).fill(v): the fill value's type is the element type
+          // (gap #2); a bare Array(n) types as arrT(ANY) statically.
+          if (isArrayLengthCallNode(c, callee.object)) {
+            const fv = e.arguments && e.arguments.length ? typeOfExpr(c, e.arguments[0]) : ANY;
+            return arrT(fv.k === 'lit' ? fv.base : fv);
+          }
+          return ot;
+        }
         default: return ot; // slice/concat/filter/reverse/sort/splice/fill/copyWithin: same array type
       }
     }
@@ -11619,6 +11676,11 @@ export function genMemberRead(c, e) {
       throw unsupported('NUMBER_MEMBER', mn);
     }
   }
+  // Array(n).length: the length lives at +0 regardless of element type.
+  if (mn === 'length' && isArrayLengthCallNode(c, e.object)) {
+    const base = genArrayLength(c, e.object, ANY, false);
+    return memberReadOf(c, e, base);
+  }
   let base = genExpr(c, e.object);
   if (e.optional) return optChainRead(c, e, base);
   if (base.ty.k === 'opt') {
@@ -12264,6 +12326,7 @@ export function genCall(c, e) {
         c.ins('!' + sv.reg);
         return { reg: b, ty: SYM };
       }
+      if (name === 'Array') return genArrayCtorCall(c, e);
       const fd = findFunction(c.fc, name);
       if (fd) {
         const tenv = inferTypeArgs(c, e, fd);
@@ -12384,6 +12447,228 @@ export function objHasOwn(c, base, fields, baseOff, keyNode) {
   const out = c.fresh('r'); c.ins(out + ' = load ' + resSlot + '+0 as i64');
   return { reg: out, ty: BOOL };
 }
+
+// ---------------- Array constructor + statics (gap #2) ----------------
+// Bridges the Array forms the F2 files need (muse DM 24290 ruling 3):
+//   Array.from({length: n}, mapfn) / Array.from(arr[, mapfn])
+//   Array(n).fill(v) / new Array(n).fill(v)
+//   Array.of(...) / Array(a, b, ...) / new Array(a, b, ...)
+//   Array() / new Array()
+// A bare Array(n) (length form) is a sparse array — the translator has no
+// hole representation (array literals reject holes with SPARSE_ARRAY, and the
+// census F1 check rejects re-labelling any[] as a concrete array) — so a
+// bare length form is rejected SPARSE_ARRAY; only the immediate dense uses
+// (fill, length) are bridged, with the element type taken from the use.
+export function isArrayLengthCallNode(c, node) {
+  if (!node) return false;
+  if (node.type !== 'CallExpression' && node.type !== 'NewExpression') return false;
+  if (!isId(node.callee, 'Array')) return false;
+  const args = node.arguments || [];
+  if (args.length !== 1) return false;
+  const at = typeOfExpr(c, args[0]);
+  return at.k === 'num' || at.k === 'enum' || (at.k === 'lit' && at.base && at.base.k === 'num');
+}
+// Allocate a length-n array of elemTy (n = clamped i64 length reg, consumed);
+// every slot is set to the element type's zero value (for numbers the
+// undefined sentinel, so a hole reads as undefined, not 0 or garbage).
+// Pass zeroFill=false when only the length is read (Array(n).length).
+export function allocLenArr(c, lenI, elemTy, zeroFill) {
+  const neg = c.fresh('r'); c.ins(neg + ' = slt ' + lenI + ', 0');
+  const Ln = c.newLabel('ALN'), Lp = c.newLabel('ALP'), Lm = c.newLabel('ALM');
+  const lenSlot = c.fresh('s'); c.ins(lenSlot + ' = stack_alloc 8');
+  c.fn.br(neg, Ln, Lp);
+  c.fn.block(Ln);
+  c.ins('store ' + lenSlot + '+0, 0 as i64'); c.ins('!' + lenI);
+  c.fn.jmp(Lm);
+  c.fn.block(Lp);
+  c.ins('store ' + lenSlot + '+0, ' + lenI + ' as i64'); c.ins('!' + lenI);
+  c.fn.jmp(Lm);
+  c.fn.block(Lm);
+  const lenA = c.fresh('r'); c.ins(lenA + ' = load ' + lenSlot + '+0 as u64');
+  const lenB = c.fresh('r'); c.ins(lenB + ' = load ' + lenSlot + '+0 as u64');
+  const arr = allocArrDyn(c, lenA, lenB);
+  const bt = arrT(elemTy);
+  if (zeroFill === false) return { reg: arr, ty: bt };
+  const zv = elemTy.k === 'any'
+    ? { reg: c.boxAny({ reg: c.undefSentinel(UNDEF), ty: UNDEF }), ty: ANY }
+    : zeroValue(c, elemTy);
+  const valSlot = c.fresh('s'); c.ins(valSlot + ' = stack_alloc 8');
+  c.ins('store ' + valSlot + '+0, ' + zv.reg + ' as ' + saTy(elemTy));
+  c.ins('!' + zv.reg);
+  if (zv.present) c.ins('!' + zv.present);
+  const iSlot = c.fresh('s'); c.ins(iSlot + ' = stack_alloc 8');
+  c.ins('store ' + iSlot + '+0, 0 as u64');
+  const Lc = c.newLabel('ALC'), Lb = c.newLabel('ALB'), Le = c.newLabel('ALE');
+  c.fn.jmp(Lc);
+  c.fn.block(Lc);
+  const len = c.fresh('r'); c.ins(len + ' = load ' + lenSlot + '+0 as u64');
+  const i = c.fresh('r'); c.ins(i + ' = load ' + iSlot + '+0 as u64');
+  const more = c.fresh('r'); c.ins(more + ' = ult ' + i + ', ' + len); c.ins('!' + len);
+  c.fn.br(more, Lb, Le);
+  c.fn.block(Lb);
+  const v = c.fresh('r'); c.ins(v + ' = load ' + valSlot + '+0 as ' + saTy(elemTy));
+  const i1 = c.fresh('r'); c.ins(i1 + ' = load ' + iSlot + '+0 as u64');
+  writeElemAt(c, arr, bt, i1, { reg: v, ty: elemTy });
+  const cur = c.fresh('r'); c.ins(cur + ' = load ' + iSlot + '+0 as u64');
+  const nx = c.fresh('r'); c.ins(nx + ' = add ' + cur + ', 1'); c.ins('!' + cur);
+  c.ins('store ' + iSlot + '+0, ' + nx + ' as u64'); c.ins('!' + nx);
+  c.ins('!' + i);
+  c.fn.jmp(Lc);
+  c.fn.block(Le);
+  c.ins('!' + i);
+  return { reg: arr, ty: bt };
+}
+// Array(n) / new Array(n): allocate a length-n array of elemTy.
+// JS throws RangeError for n < 0 or non-integer; the translator has no
+// RangeError surface, so n is truncated (fptosi) and clamped to >= 0.
+export function genArrayLength(c, node, elemTy, zeroFill) {
+  const lv = genExpr(c, node.arguments[0]);
+  if (lv.ty.k !== 'num' && lv.ty.k !== 'enum' && !(lv.ty.k === 'lit' && lv.ty.base && lv.ty.base.k === 'num')) {
+    throw unsupported('ARRAY_STATIC', 'Array length is not a number');
+  }
+  const lenI = numToI64(c, lv);
+  return allocLenArr(c, lenI, elemTy, zeroFill);
+}
+// Array(...) / new Array(...) constructor call (gap #2).
+export function genArrayCtorCall(c, e) {
+  const args = e.arguments || [];
+  const targs = (e.typeArguments && e.typeArguments.params) || [];
+  let elemTy = null;
+  if (targs.length === 1) elemTy = resolveTypeNode(targs[0], c.fc, new Set());
+  if (!args.length) return { reg: buildArray(c, [], elemTy || ANY), ty: arrT(elemTy || ANY) };
+  if (args.length === 1) {
+    const at = typeOfExpr(c, args[0]);
+    const atNum = at.k === 'num' || at.k === 'enum' || (at.k === 'lit' && at.base && at.base.k === 'num');
+    if (atNum) {
+      // length form: with an explicit element type the holes are typed;
+      // without one the element type is unknowable — reject, do not guess.
+      if (elemTy) return genArrayLength(c, e, elemTy, true);
+      throw unsupported('SPARSE_ARRAY', 'Array(n) holes (length form without fill)');
+    }
+    if (at.k === 'any') throw unsupported('ARRAY_STATIC', 'Array(any) — length vs element undecidable');
+    const et = elemTy || (at.k === 'lit' ? at.base : at);
+    const v = genExpr(c, args[0]);
+    return { reg: buildArray(c, [v], et), ty: arrT(et) };
+  }
+  let m = elemTy;
+  if (!m) {
+    m = typeOfExpr(c, args[0]);
+    for (let i = 1; i < args.length; i++) m = mergeTypes(m, typeOfExpr(c, args[i]));
+    if (m.k === 'lit') m = m.base;
+  }
+  const elems = args.map(a => genExpr(c, a));
+  return { reg: buildArray(c, elems, m), ty: arrT(m) };
+}
+// Shared Array.from mapfn loop: out[i] = cb(readElem(i), i, src).
+// out is the (already allocated) output array; its +0 is the length.
+// baseSlot holds the source (array or array-like object); readElem(iReg)
+// reads the i-th source value and consumes iReg.
+function arrayFromMapLoop(c, cb, out, resTy, baseSlot, srcTy, readElem) {
+  const iSlot = c.fresh('s'); c.ins(iSlot + ' = stack_alloc 8');
+  c.ins('store ' + iSlot + '+0, 0 as u64');
+  const Lc = c.newLabel('AFC'), Lb = c.newLabel('AFB'), Le = c.newLabel('AFE');
+  c.fn.jmp(Lc);
+  c.fn.block(Lc);
+  const len = arrLenReg(c, out);
+  const i = c.fresh('r'); c.ins(i + ' = load ' + iSlot + '+0 as u64');
+  const more = c.fresh('r'); c.ins(more + ' = ult ' + i + ', ' + len); c.ins('!' + len);
+  c.fn.br(more, Lb, Le);
+  c.fn.block(Lb);
+  const i1 = c.fresh('r'); c.ins(i1 + ' = load ' + iSlot + '+0 as u64');
+  const elem = readElem(i1);
+  const i2 = c.fresh('r'); c.ins(i2 + ' = load ' + iSlot + '+0 as u64');
+  const rr = callArrCallback(c, cb, baseSlot, srcTy, elem, i2);
+  if (!rr || !rr.reg) throw unsupported('ARRAY_FROM', 'Array.from mapfn returned no value');
+  const i3 = c.fresh('r'); c.ins(i3 + ' = load ' + iSlot + '+0 as u64');
+  writeElemAt(c, out, resTy, i3, rr);
+  const cur = c.fresh('r'); c.ins(cur + ' = load ' + iSlot + '+0 as u64');
+  const nx = c.fresh('r'); c.ins(nx + ' = add ' + cur + ', 1'); c.ins('!' + cur);
+  c.ins('store ' + iSlot + '+0, ' + nx + ' as u64'); c.ins('!' + nx);
+  c.ins('!' + i);
+  c.fn.jmp(Lc);
+  c.fn.block(Le);
+  c.ins('!' + i);
+  c.ins('!' + cb.reg);
+}
+// Array.from(source[, mapfn]) (gap #2).
+export function arrayFrom(c, e) {
+  const args = e.arguments || [];
+  if (!args.length) throw unsupported('ARRAY_FROM', 'Array.from() without source');
+  const srcNode = args[0];
+  const mapNode = args[1];
+  const srcTy = typeOfExpr(c, srcNode);
+  if (srcTy.k === 'arr') {
+    const src = genExpr(c, srcNode);
+    const bt = src.ty;
+    if (!mapNode) {
+      const out = arrShallowCopy(c, src);
+      c.ins('!' + src.reg);
+      return out;
+    }
+    const cb = getArrCallback(c, e, 1, [{ name: 'v', ty: bt.elem, opt: false }, { name: 'i', ty: NUM, opt: false }, { name: 'a', ty: bt, opt: false }], ANY, 'ARRAY_CALLBACK');
+    const retTy = cb.ty.ret;
+    if (retTy.k === 'void') throw unsupported('ARRAY_FROM', 'Array.from mapfn returns void');
+    const resTy = arrT(retTy);
+    const out = allocArrDyn(c, arrLenReg(c, src.reg), arrLenReg(c, src.reg));
+    const baseSlot = arrBaseSlot(c, src);
+    arrayFromMapLoop(c, cb, out, resTy, baseSlot, bt, (iReg) => {
+      const b = c.fresh('r'); c.ins(b + ' = load ' + baseSlot + '+0 as ptr');
+      const elem = readElemAt(c, b, bt, iReg); c.ins('!' + b);
+      return elem;
+    });
+    return { reg: out, ty: resTy };
+  }
+  if (srcTy.k === 'obj') {
+    const fields = srcTy.fields;
+    const li = findField(fields, 'length');
+    if (li < 0) throw unsupported('ARRAY_STATIC', 'Array.from of object without length');
+    if (fieldIsOpt(fields[li])) throw unsupported('ARRAY_STATIC', 'Array.from length is optional');
+    const lenTy = fieldInner(fields[li]);
+    if (lenTy.k !== 'num' && lenTy.k !== 'enum' && !(lenTy.k === 'lit' && lenTy.base && lenTy.base.k === 'num')) {
+      throw unsupported('ARRAY_STATIC', 'Array.from length is not a number');
+    }
+    const src = genExpr(c, srcNode);
+    const off = fieldOffset(fields, li);
+    const lenF = c.fresh('r'); c.ins(lenF + ' = load ' + src.reg + '+' + off + ' as f64');
+    const lenI = numToI64(c, { reg: lenF, ty: NUM });
+    if (!mapNode) {
+      // no mapfn: the elements stay holes (undefined)
+      c.ins('!' + src.reg);
+      return allocLenArr(c, lenI, UNDEF, true);
+    }
+    const cb = getArrCallback(c, e, 1, [{ name: 'v', ty: UNDEF, opt: false }, { name: 'i', ty: NUM, opt: false }, { name: 'a', ty: src.ty, opt: false }], ANY, 'ARRAY_CALLBACK');
+    const retTy = cb.ty.ret;
+    if (retTy.k === 'void') throw unsupported('ARRAY_FROM', 'Array.from mapfn returns void');
+    const resTy = arrT(retTy);
+    const out = allocLenArr(c, lenI, retTy, false);
+    const baseSlot = arrBaseSlot(c, src);
+    arrayFromMapLoop(c, cb, out.reg, resTy, baseSlot, src.ty, (iReg) => {
+      c.ins('!' + iReg);
+      return { reg: c.undefSentinel(UNDEF), ty: UNDEF };
+    });
+    return { reg: out.reg, ty: resTy };
+  }
+  throw unsupported('ARRAY_STATIC', 'Array.from of ' + srcTy.k);
+}
+// Array.from / Array.of (gap #2). Array.isArray stays rejected by the
+// rejectScan pre-scan (UNSUPPORTED_ARRAY_ISARRAY, dynamic tag surface);
+// other statics keep the ARRAY_STATIC rejection.
+export function arrayStaticCall(c, mn, e) {
+  if (mn === 'of') {
+    const args = e.arguments || [];
+    let m = ANY;
+    if (args.length) {
+      m = typeOfExpr(c, args[0]);
+      for (let i = 1; i < args.length; i++) m = mergeTypes(m, typeOfExpr(c, args[i]));
+      if (m.k === 'lit') m = m.base;
+    }
+    const elems = args.map(a => genExpr(c, a));
+    return { reg: buildArray(c, elems, m), ty: arrT(m) };
+  }
+  if (mn === 'from') return arrayFrom(c, e);
+  throw unsupported('ARRAY_STATIC', 'Array.' + mn);
+}
+
 export function genMemberCall(c, e) {
   const callee = e.callee;
   const mn = memberName(callee);
@@ -12412,7 +12697,7 @@ export function genMemberCall(c, e) {
     if (root === 'Object') return objectCall(c, mn, e);
     if (root === 'JSON') return jsonCall(c, mn, e);
     if (root === 'Number') return numberCall(c, mn, e);
-    if (root === 'Array') throw unsupported('ARRAY_STATIC', 'Array.' + mn);
+    if (root === 'Array') return arrayStaticCall(c, mn, e);
     const ci = findClass(c.fc, root);
     if (ci && mn) {
       const sm = ci.statics.methods.get(mn + ':method');
@@ -12446,6 +12731,14 @@ export function genMemberCall(c, e) {
   if (mn && Object.prototype.hasOwnProperty.call(DATE_SETTER_FIELDS, mn)) {
     const ot = typeOfExpr(c, obj);
     if (ot.k === 'date') return dateSetter(c, e);
+  }
+  // Array(n).fill(v): the fill value's type is the element type (gap #2).
+  // A bare Array(n) is rejected as SPARSE_ARRAY by genCall/genNew, so this
+  // must run before the base is generated.
+  if (mn === 'fill' && isArrayLengthCallNode(c, obj)) {
+    const elemTy = e.arguments.length ? typeOfExpr(c, e.arguments[0]) : ANY;
+    const base = genArrayLength(c, obj, elemTy.k === 'lit' ? elemTy.base : elemTy, true);
+    return arrMethod(c, base, mn, e);
   }
   const base = genExpr(c, obj);
   switch (base.ty.k) {
@@ -15837,6 +16130,7 @@ export function genNew(c, e) {
       // multi-arg: UTC compose (JS local-time semantics diverge, DIV-D3)
       return { reg: dateCompose(c, e.arguments, 1), ty: { k: 'date' } };
     }
+    if (name === 'Array') return genArrayCtorCall(c, e);
     const ci = findClass(c.fc, name);
     if (ci) {
       const targs = ((e.typeArguments && e.typeArguments.params) || []).map(a => resolveTypeNode(a, c.fc, new Set()));
