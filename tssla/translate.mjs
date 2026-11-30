@@ -49,7 +49,7 @@ export const optT = (inner) => ({ k: 'opt', inner });
 export function typeKey(t, seen) {
   if (!t) return 'void';
   if (typeof t === 'object') {
-    seen = seen || new Set();
+    seen = (seen instanceof Set) ? seen : new Set();
     if (seen.has(t)) return '↺';
     seen.add(t);
     const r = typeKeyInner(t, seen);
@@ -553,6 +553,41 @@ function resolveTypeRef(tn, fc, tps) {
   }
   return ANY;
 }
+// Structural key for a TS type node (always terminates: walks the finite AST,
+// never resolves types). Used to guard recursive generic alias instantiation.
+export function typeNodeKey(node) {
+  if (!node || typeof node !== 'object') return 'void';
+  switch (node.type) {
+    case 'TSNumberKeyword': return 'num';
+    case 'TSStringKeyword': return 'str';
+    case 'TSBooleanKeyword': return 'bool';
+    case 'TSVoidKeyword': return 'void';
+    case 'TSNullKeyword': return 'null';
+    case 'TSUndefinedKeyword': return 'undef';
+    case 'TSAnyKeyword': return 'any';
+    case 'TSUnknownKeyword': return 'unknown';
+    case 'TSNeverKeyword': return 'never';
+    case 'TSObjectKeyword': return 'obj';
+    case 'TSSymbolKeyword': return 'sym';
+    case 'TSBigIntKeyword': return 'bigint';
+    case 'TSTypeReference': {
+      const n = node.typeName && node.typeName.type === 'Identifier' ? node.typeName.name : (node.typeName && node.typeName.type === 'TSQualifiedName' ? node.typeName.right.name : '?');
+      const tps = node.typeArguments && node.typeArguments.params ? node.typeArguments.params : (node.typeParameters && node.typeParameters.params ? node.typeParameters.params : []);
+      return n + (tps.length ? '<' + tps.map(x => typeNodeKey(x)).join(',') + '>' : '');
+    }
+    case 'TSArrayType': return 'arr<' + typeNodeKey(node.elementType) + '>';
+    case 'TSUnionType': return 'union<' + (node.types || []).map(x => typeNodeKey(x)).join('|') + '>';
+    case 'TSIntersectionType': return 'inter<' + (node.types || []).map(x => typeNodeKey(x)).join('&') + '>';
+    case 'TSLiteralType': return 'lit<' + JSON.stringify(node.literal && node.literal.value) + '>';
+    case 'TSTypeLiteral': return 'objlit<' + (node.members || []).map(m => (m.key && (m.key.name || m.key.value) || '?') + ':' + (m.typeAnnotation ? typeNodeKey(m.typeAnnotation.typeAnnotation) : '?')).join(',') + '>';
+    case 'TSFunctionType': case 'TSConstructorType': return 'fn';
+    case 'TSTypeOperator': return 'op<' + typeNodeKey(node.typeAnnotation) + '>';
+    case 'TSIndexedAccessType': return 'idx<' + typeNodeKey(node.objectType) + ',' + typeNodeKey(node.indexType) + '>';
+    case 'TSTupleType': return 'tup<' + (node.elementTypes || []).map(x => typeNodeKey(x)).join(',') + '>';
+    case 'TSParenthesizedType': return typeNodeKey(node.typeAnnotation);
+    default: return node.type || '?';
+  }
+}
 function instantiateNamed(d, args, fc, tps) {
   // d: {typeParams:[names], body: tsTypeNode, fc}
   if (!d.typeParams || !d.typeParams.length || !args.length) {
@@ -565,16 +600,35 @@ function instantiateNamed(d, args, fc, tps) {
       return r;
     } finally { d._resolving = false; }
   }
-  const amap = {};
-  d.typeParams.forEach((tp, i) => { if (args[i]) amap[tp] = args[i]; });
-  if (Object.keys(amap).length) {
-    const bodyNode = d.isIface ? { type: 'TSTypeLiteral', members: d.members || [] } : d.body;
-    return resolveTypeNode(substTypeNode(bodyNode, amap), d.fc || fc, new Set());
+  // Generic-with-args path: guard against recursive alias instantiation
+  // (e.g. type Node<T> = { value: T; next?: Node<T> }). Without this, the
+  // substituted body re-resolves the same alias with the same args forever
+  // (RangeError: Maximum call stack size exceeded). Mirrors the non-generic
+  // path's _resolving guard, keyed by the structural arg key so distinct
+  // instantiations of the same alias are not conflated. The recursive
+  // occurrence is LOUDLY REJECTED (UNSUPPORTED_RECURSIVE_TYPE): expanding a
+  // recursive alias fully never terminates, and returning ANY for it produced
+  // a broken .sa (dead register + wrong opt tag) — a silent wrong translation.
+  // The translator does not (yet) support recursive generic aliases/interfaces;
+  // saying so loudly is the correct behaviour until it does.
+  const argKey = args.map(a => typeNodeKey(a)).join(',');
+  d._resolvingArgs = d._resolvingArgs || new Set();
+  if (d._resolvingArgs.has(argKey)) throw unsupported('RECURSIVE_TYPE', 'recursive generic ' + (d.isIface ? 'interface' : 'type alias') + ' ' + (d.name || '?') + '<' + argKey + '>');
+  d._resolvingArgs.add(argKey);
+  try {
+    const amap = {};
+    d.typeParams.forEach((tp, i) => { if (args[i]) amap[tp] = args[i]; });
+    if (Object.keys(amap).length) {
+      const bodyNode = d.isIface ? { type: 'TSTypeLiteral', members: d.members || [] } : d.body;
+      return resolveTypeNode(substTypeNode(bodyNode, amap), d.fc || fc, new Set());
+    }
+    const map = {};
+    d.typeParams.forEach((tp, i) => { if (args[i]) map[tp] = resolveTypeNode(args[i], fc, tps); });
+    const r = resolveTypeNode(d.body, d.fc || fc, new Set(d.typeParams));
+    return substType(r, map);
+  } finally {
+    d._resolvingArgs.delete(argKey);
   }
-  const map = {};
-  d.typeParams.forEach((tp, i) => { if (args[i]) map[tp] = resolveTypeNode(args[i], fc, tps); });
-  const r = resolveTypeNode(d.body, d.fc || fc, new Set(d.typeParams));
-  return substType(r, map);
 }
 
 // ---------------- declaration collection ----------------
@@ -604,13 +658,13 @@ export function collectFileDecls(fc) {
             const ext = (st.extends || []).map(e => e.expression && e.expression.name).filter(Boolean);
             const prev = fc.ifaces.get(st.id.name);
             if (prev && prev.isIface) { prev.members.push(...members); prev.ext.push(...ext); }
-            else fc.ifaces.set(st.id.name, { typeParams: tps, body, members, ext, fc, isIface: true });
+            else fc.ifaces.set(st.id.name, { name: st.id.name, typeParams: tps, body, members, ext, fc, isIface: true });
           }
           break;
         case 'TSTypeAliasDeclaration':
           if (st.id) {
             const tps = (st.typeParameters && st.typeParameters.params || []).map(p => p.name.name || p.name);
-            fc.aliases.set(st.id.name, { typeParams: tps, body: st.typeAnnotation, fc });
+            fc.aliases.set(st.id.name, { name: st.id.name, typeParams: tps, body: st.typeAnnotation, fc });
           }
           break;
         case 'TSModuleDeclaration':
@@ -10101,14 +10155,14 @@ export function ensureDeclFunction(fd, typeEnv) {
 export function ensureMethod(ci, md, typeEnv) {
   const key = md.name + ':' + md.kind;
   let saName = methodSaName(ci.name, key);
-  if (typeEnv && Object.keys(typeEnv).length) saName += '__' + G.instKey(Object.values(typeEnv).map(typeKey).join(','));
+  if (typeEnv && Object.keys(typeEnv).length) saName += '__' + G.instKey(Object.values(typeEnv).map(x => typeKey(x)).join(','));
   const ft = fnTypeOfNode(md.node.value, { fc: ci.fc, lookup: () => null, captures: new Map(), tps: ci.typeParams || [] });
   const subst = typeEnv && Object.keys(typeEnv).length ? fnT(ft.params.map(p => ({ ...p, ty: substType(p.ty, typeEnv) })), substType(ft.ret, typeEnv)) : ft;
   return ensureJob({ kind: 'method', saName, ci, md, fc: ci.fc, fnTy: subst, clsName: ci.name, typeEnv: typeEnv || {} });
 }
 export function ensureCtor(ci, typeEnv) {
   let saName = ctorSaName(ci.name);
-  if (typeEnv && Object.keys(typeEnv).length) saName += '__' + G.instKey(Object.values(typeEnv).map(typeKey).join(','));
+  if (typeEnv && Object.keys(typeEnv).length) saName += '__' + G.instKey(Object.values(typeEnv).map(x => typeKey(x)).join(','));
   return ensureJob({ kind: 'ctor', saName, ci, fc: ci.fc, fnTy: fnT([], VOID), clsName: ci.name, typeEnv: typeEnv || {} });
 }
 G.instKey = function (s) {
@@ -15696,7 +15750,7 @@ export function genNew(c, e) {
       const targs = ((e.typeArguments && e.typeArguments.params) || []).map(a => resolveTypeNode(a, c.fc, new Set()));
       const tenv = {};
       ci.typeParams.forEach((t, i) => { if (targs[i]) tenv[t] = targs[i]; });
-      const instKey = ci.name + (targs.length ? '<' + targs.map(typeKey).join(',') + '>' : '');
+      const instKey = ci.name + (targs.length ? '<' + targs.map(x => typeKey(x)).join(',') + '>' : '');
       if (!G.classInsts.has(instKey)) { G.classInsts.set(instKey, { ci, tenv }); rtSlot('vt:' + instKey, 'class vtable'); }
       const lay = classLayout(ci);
       const inst = c.fresh('r');
