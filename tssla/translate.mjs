@@ -10736,6 +10736,10 @@ export function genBinary(c, e) {
   const op = e.operator;
   if (op === 'instanceof') {
     const l = genExpr(c, e.left);
+    // (any-tighten) instanceof on any also leaked: it loads l.reg+0 as a
+    // ptr and compares vtables, yielding a silent wrong result (false)
+    // instead of rejecting. Per 6-7, reject here.
+    if (l.ty.k === 'any') throw unsupported('ANY_ESCAPE', 'instanceof on any/unknown (6-7)');
     if (e.right.type !== 'Identifier') throw unsupported('INSTANCEOF', 'rhs not a class');
     const ci = findClass(c.fc, e.right.name);
     if (!ci) throw unsupported('INSTANCEOF', 'rhs not a class');
@@ -10763,6 +10767,11 @@ export function genBinary(c, e) {
   }
   let l = genExpr(c, e.left);
   let r = genExpr(c, e.right);
+  // (any-tighten) equality ops returned early via strictEq/optEq before the
+  // ANY_ESCAPE check below, so a bare equality on any leaked through and
+  // broke closure codegen (trap 1007, e.g. linear_search). Per 6-7, reject
+  // here, before any early return.
+  if (l.ty.k === 'any' || r.ty.k === 'any') throw unsupported('ANY_ESCAPE', 'binary ' + op + ' on any/unknown (6-7)');
   if (op === '===' || op === '!==') {
     if (l.ty.k === 'opt' || r.ty.k === 'opt') return optEq(c, l, r, op === '!==');
     const res = strictEq(c, l, r, op === '!==');
