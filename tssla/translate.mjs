@@ -17693,7 +17693,7 @@ export function collectRtVars(fc) {
 export function resolveImportPath(fc, spec) {
   if (!spec.startsWith('.')) throw unsupported('IMPORT_BARE', 'bare import ' + spec);
   const base = path.resolve(fc.dir, spec);
-  for (const cand of [base + '.ts', base + '.tsx', base, path.join(base, 'index.ts')]) {
+  for (const cand of [base + '.ts', base + '.tsx', base + '.tsa', base, path.join(base, 'index.ts'), path.join(base, 'index.tsa')]) {
     if (fs.existsSync(cand)) return cand;
   }
   throw new Reject('IMPORT_NOT_FOUND', spec);
@@ -17701,12 +17701,12 @@ export function resolveImportPath(fc, spec) {
 export function loadFile(absPath) {
   if (G.files.has(absPath)) return G.files.get(absPath);
   const src = fs.readFileSync(absPath, 'utf8');
-  const res = parseSync(absPath, src);
+  const res = absPath.endsWith('.tsa') ? parseSync(absPath, src, { lang: 'ts' }) : parseSync(absPath, src);
   if (res.errors && res.errors.length) throw new Reject('PARSE_ERROR', absPath + ': ' + JSON.stringify(res.errors[0]).slice(0, 200));
   const program = res.program;
   const fc = {
     path: absPath, dir: path.dirname(absPath),
-    prefix: sanitize(path.basename(absPath).replace(/\.tsx?$/, '')),
+    prefix: sanitize(path.basename(absPath).replace(/\.(tsx?|tsa)$/, '')),
     program, functions: new Map(), classes: new Map(), enums: new Map(),
     ifaces: new Map(), aliases: new Map(), symbols: new Map(),
     imports: new Map(), importedTypes: new Map(), classNames: new Set(),
@@ -17952,7 +17952,7 @@ export function translate(entryPath) {
 const isMain = import.meta.url === 'file://' + process.argv[1];
 if (isMain) {
   const [, , entry, out] = process.argv;
-  if (!entry) { console.error('usage: translate.mjs <entry.ts> [out.sa]'); process.exit(2); }
+  if (!entry) { console.error('usage: translate.mjs <entry.ts|entry.tsa> [out.sa]'); process.exit(2); }
   try {
     const sa = translate(entry);
     if (out) fs.writeFileSync(out, sa);
