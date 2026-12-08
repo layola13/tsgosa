@@ -18,9 +18,10 @@
 //   6-7  any/unknown = default reject + explicit gate (a scalar /
 //        single-element `as` assertion is the gate; bare operations on
 //        any/unknown -> UNSUPPORTED_ANY_ESCAPE). A whole-array `as`
-//        across an any boundary is NOT a relabel: it is rebuilt per
-//        element (narrowing) or boxed per element (widening), and rejects
-//        loudly when the element conversion is not provable (xc-fix).
+//        across an any/union/opt boundary is NOT a relabel: it is rebuilt
+//        per element (narrowing) or boxed per element (widening), and
+//        rejects loudly when the element conversion is not provable
+//        (xc-fix; cxxix-fix extends the boundary to union/opt).
 //   6-8  decorators = TC39 only (legacy -> loud reject)
 // Parser: oxc (main-session decision). Output: SA text (sapy precedent).
 import { createRequire } from 'node:module';
@@ -336,6 +337,15 @@ function unionOptIndex(t, valTy) {
   if (idx < 0 && valTy.k === 'obj') idx = t.opts.findIndex(o => o.k === 'obj' && valTy.fields.every(f => f.symId != null || o.fields.some(g => g.name === f.name && g.symId == null)));
   if (idx < 0 && valTy.k === 'obj') idx = t.opts.findIndex(o => o.k === 'obj');
   return idx;
+}
+
+// (cxxix-fix) Whole-array `as` needs a rebuild/box (not a relabel) whenever
+// the element types differ and either side is a boxed layout (any/union:
+// 8-byte slots holding 16-byte [tag, payload] box pointers) or an opt
+// layout (16-byte [payload, present] slots). Shared by TSAsExpression and
+// coerce's arr->arr branch so the two sites can never disagree again.
+function arrElemCrossesBoxedBoundary(a, b) {
+  return a.k === 'any' || a.k === 'union' || a.k === 'opt' || b.k === 'any' || b.k === 'union' || b.k === 'opt';
 }
 
 export function substType(t, map) { return substTypeR(t, map, new Map()); }
@@ -10099,17 +10109,25 @@ export class Ctx {
     }
     if (val.ty.k === 'arr' && t.k === 'arr') {
       // (c2a-fix, cluster 2 group A) Array slots are laid out per the
-      // element type: num[] stores raw f64, any[] stores tagged-pair
-      // pointers. Relabelling one as the other leaves slots misread - arr[i]
+      // element type: num[] stores raw f64, any[]/union[] store tagged-pair
+      // pointers, opt[] stores 16-byte [payload, present] slots.
+      // Relabelling one as the other leaves slots misread - arr[i]
       // loads f64 bits as a pointer and anyToStr segfaults (p_idx), or loads
       // a pointer as f64 and prints garbage (C05/F04). So an element change
-      // across any is rebuilt per element instead of relabelled: narrowing
-      // (any[] -> concrete[]) unboxes each element via rebuildArrayElems
-      // (the cluster-1 mechanism); widening (concrete[] -> any[]) boxes each
-      // element via boxArrayElems. Element kinds whose conversion is not
-      // provable reject loudly (6-7) inside those methods.
-      if (typeKey(val.ty.elem) !== typeKey(t.elem) && (val.ty.elem.k === 'any' || t.elem.k === 'any')) {
-        if (val.ty.elem.k === 'any') {
+      // across any/union/opt is rebuilt per element instead of relabelled:
+      // narrowing (boxed/opt[] -> concrete[]) unboxes each element via
+      // rebuildArrayElems (the cluster-1 mechanism); widening
+      // (concrete[] -> any[]/union[]) boxes each element via boxArrayElems.
+      // Element kinds whose conversion is not provable reject loudly (6-7)
+      // inside those methods.
+      // (cxxix-fix) The (xc) guard was any-only; a union->scalar `as`
+      // relabelled box pointers as f64 (denormal ~0, p43) and a scalar->
+      // union `as` relabelled raw f64 as box pointers (taggedEq segfault
+      // on ===, d29-widen-eq). The guard now covers union/opt on either
+      // side (arrElemCrossesBoxedBoundary); TSAsExpression routes the
+      // same shapes here.
+      if (typeKey(val.ty.elem) !== typeKey(t.elem) && arrElemCrossesBoxedBoundary(val.ty.elem, t.elem)) {
+        if (val.ty.elem.k === 'any' || val.ty.elem.k === 'union') {
           // (c2a-fix, crash guard) Narrowing rebuilds ONLY for scalar target
           // element types (num/str/bool/null/undef). A scalar can never be a
           // forward-referenced named type, so an any[] source coerced to it
@@ -10123,14 +10141,42 @@ export class Ctx {
           // type) and a second rebuild unboxes raw pointers as boxes ->
           // segfault (oracle 169: m_kruskal/t_annot/t_diag/t_idx3 REJECT ->
           // CRASH). Until segment 2 fixes the degradation, reject those
-          // shapes loudly (6-7) as before. Widening is unaffected: its
+          // shapes loudly (6-7) as before. The same scalar-only boundary
+          // applies to union[] sources: their slots are genuinely box
+          // pointers (buildArray boxes each literal element), so the unbox
+          // is sound for scalar targets. Widening is unaffected: its
           // source is a concrete[] (a concrete type is never a degraded any),
           // so boxArrayElems is sound for all element kinds.
           const tk = t.elem.k;
+          const bk = val.ty.elem.k === 'union' ? 'union' : 'any';
           if (tk === 'num' || tk === 'str' || tk === 'bool' || tk === 'null' || tk === 'undef') return this.rebuildArrayElems(val, t.elem);
-          throw unsupported('ANY_ESCAPE', 'array element type changes across any boundary (6-7)');
+          throw unsupported('ANY_ESCAPE', 'array element type changes across ' + bk + ' boundary (6-7)');
         }
-        return this.boxArrayElems(val, val.ty.elem);
+        if (val.ty.elem.k === 'opt') {
+          // (cxxix-fix) An opt[] source holds 16-byte [payload, present]
+          // slots ((cxxiv) store_present), not box pointers, so the plain
+          // rebuild would load payload bits as a box pointer. Rebuild with
+          // the opt-source variant (stride 16, payload read directly,
+          // present assumed — the opt->scalar coerce convention); the same
+          // scalar-only target boundary applies as for any[]/union[].
+          const tk = t.elem.k;
+          if (tk === 'num' || tk === 'str' || tk === 'bool' || tk === 'null' || tk === 'undef') return this.rebuildArrayElems(val, t.elem, true);
+          throw unsupported('ANY_ESCAPE', 'array element type changes across opt boundary (6-7)');
+        }
+        // Widening: the source is a raw layout (a concrete[]), the target
+        // is a boxed layout (any[]/union[]). Box each element.
+        if (t.elem.k === 'any') return this.boxArrayElems(val, val.ty.elem);
+        if (t.elem.k === 'union') {
+          // (cxxix-fix) boxArrayElems returns arr<any>; the widened value
+          // must be typed as the union target, or downstream reads (e.g.
+          // `===` on an element) take the any path and loud-reject instead
+          // of comparing tags.
+          const boxed = this.boxArrayElems(val, val.ty.elem);
+          return { reg: boxed.reg, ty: t };
+        }
+        // Widening into an opt layout (or anything else unprovable) has no
+        // boxing mechanism: reject loudly instead of relabelling.
+        throw unsupported('ANY_ESCAPE', 'array element type changes across opt boundary (6-7)');
       }
       return { reg: val.reg, ty: t };
     }
@@ -10197,23 +10243,30 @@ export class Ctx {
     }
     return b;
   }
-  // (unann-fix, cluster 1 form b) Rebuild an any[] array into a concrete
-  // element layout: allocate a fresh array of the target elem type and copy
-  // each element unboxed from its 16-byte box ([tag, payload]) into a raw
-  // slot. The source array's slots hold box pointers (any[] layout); the
-  // target type promises raw values, so a plain relabel would leave field
-  // reads misreading box bytes (t_unann2). Only the any->concrete element
-  // change is rebuilt; element kinds whose unbox is not provable
-  // (union/opt/tup/fn/...) reject loudly (6-7) instead of silently
-  // misreading. The source array value is consumed (its register is dropped
-  // in the exit block); the returned value is a fresh array typed arr<elemTy>.
-  rebuildArrayElems(val, elemTy) {
+  // (unann-fix, cluster 1 form b) Rebuild an any[]/union[] array into a
+  // concrete element layout: allocate a fresh array of the target elem type
+  // and copy each element unboxed from its 16-byte box ([tag, payload])
+  // into a raw slot. The source array's slots hold box pointers (any[]/
+  // union[] layout); the target type promises raw values, so a plain
+  // relabel would leave field reads misreading box bytes (t_unann2). Only
+  // the boxed->concrete element change is rebuilt; element kinds whose
+  // unbox is not provable (union/opt/tup/fn/...) reject loudly (6-7)
+  // instead of silently misreading. The source array value is consumed
+  // (its register is dropped in the exit block); the returned value is a
+  // fresh array typed arr<elemTy>.
+  // (cxxix-fix) srcOpt: the source is an opt[] array, whose slots are
+  // 16-byte [payload, present] ((cxxiv) store_present), not box pointers.
+  // The loop then reads the payload directly at stride 16 (present
+  // assumed, the opt->scalar coerce convention) instead of dereferencing
+  // a box; the destination stays a raw scalar layout (stride 8), so
+  // source and destination offsets are computed separately.
+  rebuildArrayElems(val, elemTy, srcOpt) {
     const ek = elemTy.k;
     const isNum = ek === 'num' || ek === 'enum' || (ek === 'lit' && elemTy.base && elemTy.base.k === 'num');
     const isPtr = ek === 'cls' || ek === 'arr' || ek === 'str' || ek === 'obj';
     const isBool = ek === 'bool';
     const isNullish = ek === 'null' || ek === 'undef';
-    if (!isNum && !isPtr && !isBool && !isNullish) throw unsupported('ANY_ESCAPE', 'rebuild any[] element into ' + ek + ' without a provable unbox (6-7)');
+    if (!isNum && !isPtr && !isBool && !isNullish) throw unsupported('ANY_ESCAPE', 'rebuild ' + (srcOpt ? 'opt[]' : val.ty.elem.k + '[]') + ' element into ' + ek + ' without a provable unbox (6-7)');
     const src = val.reg;
     const len0 = this.fresh('r'); this.ins(len0 + ' = load ' + src + '+0 as u64');
     const bytes = this.fresh('r'); this.ins(bytes + ' = mul ' + len0 + ', 8');
@@ -10233,26 +10286,35 @@ export class Ctx {
     this.ins('!' + len);
     this.fn.br(more, Lb, Le);
     this.fn.block(Lb);
-    const off = this.fresh('r'); this.ins(off + ' = mul ' + i + ', 8');
+    const sStride = srcOpt ? 16 : 8;
+    const off = this.fresh('r'); this.ins(off + ' = mul ' + i + ', ' + sStride);
     const off2 = this.fresh('r'); this.ins(off2 + ' = add ' + off + ', 16');
     const sp = this.fresh('r'); this.ins(sp + ' = ptr_add ' + src + ', ' + off2);
-    const box = this.fresh('r'); this.ins(box + ' = load ' + sp + '+0 as ptr');
-    const pay = this.fresh('r'); this.ins(pay + ' = load ' + box + '+8 as i64');
+    let box = null;
+    let pay;
+    if (srcOpt) {
+      pay = this.fresh('r'); this.ins(pay + ' = load ' + sp + '+0 as i64');
+    } else {
+      box = this.fresh('r'); this.ins(box + ' = load ' + sp + '+0 as ptr');
+      pay = this.fresh('r'); this.ins(pay + ' = load ' + box + '+8 as i64');
+    }
     let conv;
     if (isNum) { conv = this.fresh('r'); this.ins(conv + ' = bitcast ' + pay + ' as f64'); }
     else if (isBool) { conv = pay; }
     else if (isNullish) { conv = this.constI64(0); }
     else { conv = this.fresh('r'); this.ins(conv + ' = bitcast ' + pay + ' as ptr'); }
-    const dp = this.fresh('r'); this.ins(dp + ' = ptr_add ' + out + ', ' + off2);
+    const doff = this.fresh('r'); this.ins(doff + ' = mul ' + i + ', 8');
+    const doff2 = this.fresh('r'); this.ins(doff2 + ' = add ' + doff + ', 16');
+    const dp = this.fresh('r'); this.ins(dp + ' = ptr_add ' + out + ', ' + doff2);
     this.ins('store ' + dp + '+0, ' + conv + ' as ' + saTy(elemTy));
     const cur = this.fresh('r'); this.ins(cur + ' = load ' + iSlot + '+0 as u64');
     const nx = this.fresh('r'); this.ins(nx + ' = add ' + cur + ', 1');
     this.ins('!' + cur);
     this.ins('store ' + iSlot + '+0, ' + nx + ' as u64');
     this.ins('!' + nx);
-    this.ins('!' + i); this.ins('!' + off); this.ins('!' + off2); this.ins('!' + sp); this.ins('!' + box); this.ins('!' + pay);
+    this.ins('!' + i); this.ins('!' + off); this.ins('!' + off2); this.ins('!' + sp); if (box) this.ins('!' + box); this.ins('!' + pay);
     if (conv !== pay) this.ins('!' + conv);
-    this.ins('!' + dp);
+    this.ins('!' + dp); this.ins('!' + doff); this.ins('!' + doff2);
     this.fn.jmp(Lc);
     this.fn.block(Le);
     this.ins('!' + i);
@@ -11164,8 +11226,9 @@ export function genExpr(c, e) {
       if (target.k === 'any') return c.coerce(v, ANY);
       if (v.ty.k === 'any') return c.coerce(v, target); // the explicit unsafe gate (6-7)
       // (xc-fix, DEF-TSA-ARRAY-AS-SILENT) A whole-array `as` across an
-      // any boundary is NOT a relabel: num[] stores raw f64 slots while
-      // any[] stores 16-byte box pointers, so relabelling misreads
+      // any/union/opt boundary is NOT a relabel: num[] stores raw f64
+      // slots while any[]/union[] store 16-byte box pointers and opt[]
+      // stores 16-byte [payload, present] slots, so relabelling misreads
       // (narrowing: box bytes as f64, silent 0.0) or segfaults
       // (widening: f64 bits as pointers). Route it through coerce's
       // direct arr->arr branch (Segments A/B): narrowing rebuilds per
@@ -11174,7 +11237,11 @@ export function genExpr(c, e) {
       // reject loudly (6-7) there -- the provability boundary is tight
       // by ruling (boundary cases count as unprovable). Same-type,
       // literal and scalar `as` fall through to the relabel below.
-      if (v.ty.k === 'arr' && target.k === 'arr' && typeKey(v.ty.elem) !== typeKey(target.elem) && (v.ty.elem.k === 'any' || target.elem.k === 'any')) return c.coerce(v, target);
+      // (cxxix-fix) The guard was any-only; union->scalar `as` and
+      // scalar->union `as` fell through to the relabel below (p43 reads
+      // back 0, d29-widen-eq segfaults). Same condition as coerce's
+      // arr->arr branch (arrElemCrossesBoxedBoundary).
+      if (v.ty.k === 'arr' && target.k === 'arr' && typeKey(v.ty.elem) !== typeKey(target.elem) && arrElemCrossesBoxedBoundary(v.ty.elem, target.elem)) return c.coerce(v, target);
       // (ciii-fix, DEF-TSA-AS-DICT-SEGFAULT) An `as` from a plain object to
       // a Record is NOT a relabel: the struct layout is not a dict header,
       // so relabelling hands __ts_dict_get a struct pointer and it
