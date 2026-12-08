@@ -10268,6 +10268,12 @@ export class Ctx {
   // assumed, the opt->scalar coerce convention) instead of dereferencing
   // a box; the destination stays a raw scalar layout (stride 8), so
   // source and destination offsets are computed separately.
+  // (cxxix-fix, conversion) A string target is converted, not bitcast:
+  // the loop dispatches on the box tag (union member index / boxAny tag)
+  // and converts a number/bool/null/undef payload with c.toStr, keeps a
+  // string payload, and falls back to '' for other payload kinds — so a
+  // number payload is never dereferenced as a string pointer (segfault).
+  // An opt source converts statically by its inner type (no tag exists).
   rebuildArrayElems(val, elemTy, srcOpt) {
     const ek = elemTy.k;
     const isNum = ek === 'num' || ek === 'enum' || (ek === 'lit' && elemTy.base && elemTy.base.k === 'num');
@@ -10306,22 +10312,91 @@ export class Ctx {
       box = this.fresh('r'); this.ins(box + ' = load ' + sp + '+0 as ptr');
       pay = this.fresh('r'); this.ins(pay + ' = load ' + box + '+8 as i64');
     }
-    let conv;
-    if (isNum) { conv = this.fresh('r'); this.ins(conv + ' = bitcast ' + pay + ' as f64'); }
-    else if (isBool) { conv = pay; }
-    else if (isNullish) { conv = this.constI64(0); }
-    else { conv = this.fresh('r'); this.ins(conv + ' = bitcast ' + pay + ' as ptr'); }
     const doff = this.fresh('r'); this.ins(doff + ' = mul ' + i + ', 8');
     const doff2 = this.fresh('r'); this.ins(doff2 + ' = add ' + doff + ', 16');
     const dp = this.fresh('r'); this.ins(dp + ' = ptr_add ' + out + ', ' + doff2);
-    this.ins('store ' + dp + '+0, ' + conv + ' as ' + saTy(elemTy));
+    // The increment block is shared by the straight-line body and by every
+    // arm of the str-target tag dispatch below.
+    const Linc = this.newLabel('RBI');
+    const isStr = ek === 'str';
+    let tag = null;
+    if (isStr && !srcOpt) {
+      // (cxxix-fix, conversion; Jev tag_checked_conversion 0.73/0.72) A
+      // string target must never bitcast a box payload as a pointer: a
+      // number payload's f64 bits would be dereferenced as a string
+      // address and segfault (__ts_print_str). Dispatch on the box tag
+      // (union member index, or the boxAny tag for an any source)
+      // following the unionToStr pattern: a string payload is kept, a
+      // number payload is converted with c.toStr (its decimal string),
+      // bool/null/undef are converted the same way, anything else
+      // (arr/obj/cls/fn/sym, or a tag outside the source's members)
+      // falls back to ''. Each arm stores its string pointer to the
+      // destination slot and jumps to the shared increment block.
+      tag = this.fresh('r'); this.ins(tag + ' = load ' + box + '+0 as i64');
+      let pairs = [];
+      if (val.ty.elem.k === 'union') {
+        val.ty.elem.opts.forEach((o, idx) => { pairs.push([idx, o.k === 'lit' && o.base ? o.base.k : o.k]); });
+      } else {
+        pairs = [[0, 'num'], [1, 'str'], [2, 'bool'], [3, 'null'], [4, 'undef']];
+      }
+      const convKinds = pairs.filter(([, kind]) => kind === 'str' || kind === 'num' || kind === 'enum' || kind === 'bool' || kind === 'null' || kind === 'undef');
+      const storeStr = (sreg) => { this.ins('store ' + dp + '+0, ' + sreg + ' as ptr'); this.ins('!' + sreg); this.fn.jmp(Linc); };
+      if (convKinds.length === 0) {
+        const ev = this.litStr('');
+        storeStr(ev.reg);
+      } else {
+        convKinds.forEach(([tv, kind], idx) => {
+          const eq = this.fresh('r'); this.ins(eq + ' = eq ' + tag + ', ' + tv);
+          const Lcase = this.newLabel('RSC'), Lnext = this.newLabel('RSN');
+          const isLast = idx === convKinds.length - 1;
+          this.fn.br(eq, Lcase, Lnext);
+          this.fn.block(Lcase);
+          let sreg;
+          if (kind === 'str') { sreg = this.fresh('r'); this.ins(sreg + ' = bitcast ' + pay + ' as ptr'); }
+          else if (kind === 'num' || kind === 'enum') { const f = this.fresh('r'); this.ins(f + ' = bitcast ' + pay + ' as f64'); sreg = this.toStr({ reg: f, ty: NUM }).reg; }
+          else if (kind === 'bool') { sreg = this.toStr({ reg: pay, ty: BOOL }).reg; }
+          else if (kind === 'null') { sreg = this.toStr({ reg: null, ty: NULLT }).reg; }
+          else { sreg = this.toStr({ reg: null, ty: UNDEF }).reg; }
+          storeStr(sreg);
+          this.fn.block(Lnext);
+          if (isLast) {
+            const ev = this.litStr('');
+            storeStr(ev.reg);
+          }
+        });
+      }
+    } else {
+      let conv;
+      if (isStr && srcOpt) {
+        // (cxxix-fix, conversion) An opt source has no box tag; the inner
+        // type is statically known, so the conversion is a static choice:
+        // a string inner is kept, a number/bool/null/undef inner is
+        // converted with c.toStr, anything else falls back to ''.
+        const innerTy = val.ty.elem.inner;
+        const ik = innerTy.k === 'lit' && innerTy.base ? innerTy.base.k : innerTy.k;
+        if (ik === 'str') { conv = this.fresh('r'); this.ins(conv + ' = bitcast ' + pay + ' as ptr'); }
+        else if (ik === 'num' || ik === 'enum') { const f = this.fresh('r'); this.ins(f + ' = bitcast ' + pay + ' as f64'); conv = this.toStr({ reg: f, ty: NUM }).reg; }
+        else if (ik === 'bool') { conv = this.toStr({ reg: pay, ty: BOOL }).reg; }
+        else if (ik === 'null') { conv = this.toStr({ reg: null, ty: NULLT }).reg; }
+        else if (ik === 'undef') { conv = this.toStr({ reg: null, ty: UNDEF }).reg; }
+        else { conv = this.litStr('').reg; }
+      }
+      else if (isNum) { conv = this.fresh('r'); this.ins(conv + ' = bitcast ' + pay + ' as f64'); }
+      else if (isBool) { conv = pay; }
+      else if (isNullish) { conv = this.constI64(0); }
+      else { conv = this.fresh('r'); this.ins(conv + ' = bitcast ' + pay + ' as ptr'); }
+      this.ins('store ' + dp + '+0, ' + conv + ' as ' + saTy(elemTy));
+      if (conv !== pay) this.ins('!' + conv);
+      this.fn.jmp(Linc);
+    }
+    this.fn.block(Linc);
     const cur = this.fresh('r'); this.ins(cur + ' = load ' + iSlot + '+0 as u64');
     const nx = this.fresh('r'); this.ins(nx + ' = add ' + cur + ', 1');
     this.ins('!' + cur);
     this.ins('store ' + iSlot + '+0, ' + nx + ' as u64');
     this.ins('!' + nx);
     this.ins('!' + i); this.ins('!' + off); this.ins('!' + off2); this.ins('!' + sp); if (box) this.ins('!' + box); this.ins('!' + pay);
-    if (conv !== pay) this.ins('!' + conv);
+    if (tag) this.ins('!' + tag);
     this.ins('!' + dp); this.ins('!' + doff); this.ins('!' + doff2);
     this.fn.jmp(Lc);
     this.fn.block(Le);
