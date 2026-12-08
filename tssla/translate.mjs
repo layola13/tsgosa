@@ -12172,7 +12172,8 @@ export function resolveTarget(c, node) {
     const v = c.lookup(name);
     if (v) {
       if (v.rtKey) return { ty: v.ty, read: () => rtVarLoad(c, v.rtKey), write: (val) => rtVarStore(c, v.rtKey, val) };
-      return { ty: v.ty, read: () => c.loadVar(v), write: (val) => c.storeVar(v, val) };
+      const winfo = v.narrowOrig ? { ...v, ty: v.narrowOrig } : v;
+      return { ty: v.ty, read: () => c.loadVar(v), write: (val) => c.storeVar(winfo, val) };
     }
     const cap = c.captures.get(name);
     if (cap) {
@@ -12180,17 +12181,18 @@ export function resolveTarget(c, node) {
         ty: cap.ty,
         read: () => loadCapture(c, cap),
         write: (val) => {
-          val = c.coerce(val, cap.ty);
+          const wty = cap.narrowOrig || cap.ty;
+          val = c.coerce(val, wty);
           if (cap.cell) {
             const cp = c.fresh('r');
             c.ins(cp + ' = load env+' + cap.off + ' as ptr');
-            c.ins('store ' + cp + '+0, ' + val.reg + ' as ' + saTyVal(cap.ty));
+            c.ins('store ' + cp + '+0, ' + val.reg + ' as ' + saTyVal(wty));
             c.ins('!' + cp);
           } else {
-            c.ins('store env+' + cap.off + ', ' + val.reg + ' as ' + saTyVal(cap.ty));
+            c.ins('store env+' + cap.off + ', ' + val.reg + ' as ' + saTyVal(wty));
           }
           c.ins('!' + val.reg);
-          if (cap.ty.k === 'opt') {
+          if (wty.k === 'opt') {
             c.ins('store env+' + (cap.off + 8) + ', ' + (val.present || '1') + ' as i64');
             if (val.present) c.ins('!' + val.present);
           }
@@ -18764,8 +18766,12 @@ export function withNarrowed(c, bindings, fn) {
         continue;
       }
     }
-    if (info) { c.declare(name, { ...info, ty }); continue; }
-    if (cap) { savedCaps.push([name, cap]); c.captures.set(name, { ...cap, ty }); continue; }
+    // (cxxx) Remember the pre-narrowing type: reads use the narrowed ty,
+    // but a write inside the branch must go through the original slot
+    // layout (an opt param narrowed to UNDEF still stores payload+present;
+    // writing as UNDEF stored the payload `as ptr` and left present stale).
+    if (info) { c.declare(name, { ...info, ty, narrowOrig: orig }); continue; }
+    if (cap) { savedCaps.push([name, cap]); c.captures.set(name, { ...cap, ty, narrowOrig: orig }); continue; }
     if (rv) c.declare(name, { ty, rtKey: rv.key, kind: 'rt' });
   }
   // (mlq) Member narrowings live on a stack of Maps, pushed/popped with
