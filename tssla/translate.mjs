@@ -11671,25 +11671,64 @@ export function genBinary(c, e) {
     const ci = findClass(c.fc, e.right.name);
     if (!ci) throw unsupported('INSTANCEOF', 'rhs not a class');
     if (!l.reg) { return { reg: c.constI64(0), ty: BOOL }; }
+    // (cxxviii) the old walk compared the object's vtable against the RHS
+    // class and its SUPERclasses -- the exact inverse of instanceof
+    // (subclass-vs-base answered false, base-vs-subclass true). Compare
+    // against the RHS class and its SUBclasses instead, enumerated
+    // statically from the class table (each class records superName).
+    // Null guard: a nullable LHS whose runtime value is absent (opt with
+    // present == 0, or a null union-box pointer) answers false instead of
+    // faulting on `load 0+0` (d28-null / d28-opt CRASH).
+    const subs = [];
+    for (const cand of G.classes.values()) {
+      let cur2 = cand;
+      const seen2 = new Set();
+      while (cur2 && !seen2.has(cur2.name)) {
+        seen2.add(cur2.name);
+        if (cur2.name === ci.name) { subs.push(cand); break; }
+        cur2 = cur2.superName ? (cur2.fc.classes.get(cur2.superName) || G.classes.get(cur2.superName)) : null;
+      }
+    }
+    if (subs.length === 0) subs.push(ci);
+    const resSlot = c.fresh('s');
+    c.ins(resSlot + ' = stack_alloc 8');
+    const chk = c.fresh('r');
+    const Lnull = c.newLabel('ION'), Lchk = c.newLabel('IOC'), Lend = c.newLabel('IOE');
+    if (l.ty.k === 'opt' && l.present) {
+      // opt value: (payload, present); absent means present == 0.
+      c.ins(chk + ' = eq ' + l.present + ', 0');
+      c.ins('!' + l.present);
+    } else {
+      // class object or union box: a null pointer is the null member.
+      c.ins(chk + ' = eq ' + l.reg + ', 0');
+    }
+    c.fn.br(chk, Lnull, Lchk);
+    c.fn.block(Lnull);
+    c.ins('!' + l.reg);
+    c.ins('store ' + resSlot + '+0, 0 as i64');
+    c.fn.jmp(Lend);
+    c.fn.block(Lchk);
     const vt = c.fresh('r');
     c.ins(vt + ' = load ' + l.reg + '+0 as ptr');
     c.ins('!' + l.reg);
     let acc = null;
-    let cur = ci;
-    const seen = new Set();
-    while (cur && !seen.has(cur.name)) {
-      seen.add(cur.name);
-      const cv = c.rtLoad('vt:' + cur.name);
+    for (const sub of subs) {
+      const cv = c.rtLoad('vt:' + sub.name);
       const eq = c.fresh('r');
       c.ins(eq + ' = eq ' + vt + ', ' + cv);
       c.ins('!' + cv);
       if (!acc) acc = eq; else { const n = c.fresh('r'); c.ins(n + ' = or ' + acc + ', ' + eq); c.ins('!' + acc); c.ins('!' + eq); acc = n; }
-      cur = cur.superName ? findClass(cur.fc, cur.superName) : null;
     }
     c.ins('!' + vt);
-    const out = c.fresh('r');
-    c.ins(out + ' = zext ' + acc + ' as i64');
+    const z = c.fresh('r');
+    c.ins(z + ' = zext ' + acc + ' as i64');
     c.ins('!' + acc);
+    c.ins('store ' + resSlot + '+0, ' + z + ' as i64');
+    c.ins('!' + z);
+    c.fn.jmp(Lend);
+    c.fn.block(Lend);
+    const out = c.fresh('r');
+    c.ins(out + ' = load ' + resSlot + '+0 as i64');
     return { reg: out, ty: BOOL };
   }
   let l = genExpr(c, e.left);
