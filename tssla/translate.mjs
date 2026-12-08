@@ -777,6 +777,15 @@ export function paramFromNode(p, fc, tps) {
     if (ty.k === 'tp') restArr = true; // annotation IS the array type (e.g. ...items: T)
     else ty = arrT(ty);
   }
+  // (cxxx) An optional parameter without a default must carry presence:
+  // wrap the declared type as opt so the existing present ABI activates
+  // (sentinelArg present=0, coerceArg present=1, prologue pslot, optEq).
+  // Without the wrap the opt flag below is dead on the call/param path and
+  // a missing argument silently binds the bare sentinel (NaN / 0 / -1),
+  // with === undefined folded to constant false. Defaulted parameters keep
+  // the def machinery; any stays unwrapped so x?: any keeps the loud
+  // ANY_ESCAPE boundary on ===.
+  if (node.optional && !def && !rest && ty.k !== 'opt' && ty.k !== 'any') ty = optT(ty);
   return { name, ty, opt: !!(node.optional || def), def, rest, restArr };
 }
 function resolveTypeRef(tn, fc, tps) {
