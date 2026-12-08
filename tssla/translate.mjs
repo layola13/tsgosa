@@ -345,6 +345,10 @@ function unionOptIndex(t, valTy) {
 // layout (16-byte [payload, present] slots). Shared by TSAsExpression and
 // coerce's arr->arr branch so the two sites can never disagree again.
 function arrElemCrossesBoxedBoundary(a, b) {
+  // (cxxix-fix, deep) A nested array pair crosses the boundary when the
+  // inner element types do (e.g. (number|string)[][] as number[][] must
+  // deep-rebuild the inner arrays, not relabel them).
+  if (a.k === 'arr' && b.k === 'arr') return arrElemCrossesBoxedBoundary(a.elem, b.elem);
   return a.k === 'any' || a.k === 'union' || a.k === 'opt' || b.k === 'any' || b.k === 'union' || b.k === 'opt';
 }
 
@@ -10127,6 +10131,15 @@ export class Ctx {
       // side (arrElemCrossesBoxedBoundary); TSAsExpression routes the
       // same shapes here.
       if (typeKey(val.ty.elem) !== typeKey(t.elem) && arrElemCrossesBoxedBoundary(val.ty.elem, t.elem)) {
+        if (val.ty.elem.k === 'arr' && t.elem.k === 'arr') {
+          // (cxxix-fix, deep; Jev deep_rebuild 0.88/0.90) Both element types
+          // are arrays whose inner types cross a boxed boundary (e.g.
+          // (number|string)[][] as number[][]): a relabel would leave the
+          // inner arrays in the source layout while the target promises
+          // the other layout. Rebuild each inner array by recursively
+          // coercing it to the target inner element type.
+          return this.rebuildNestedArrayElems(val, t.elem);
+        }
         if (val.ty.elem.k === 'any' || val.ty.elem.k === 'union') {
           // (c2a-fix, crash guard) Narrowing rebuilds ONLY for scalar target
           // element types (num/str/bool/null/undef). A scalar can never be a
@@ -10165,15 +10178,10 @@ export class Ctx {
         }
         // Widening: the source is a raw layout (a concrete[]), the target
         // is a boxed layout (any[]/union[]). Box each element.
-        if (t.elem.k === 'any') return this.boxArrayElems(val, val.ty.elem);
-        if (t.elem.k === 'union') {
-          // (cxxix-fix) boxArrayElems returns arr<any>; the widened value
-          // must be typed as the union target, or downstream reads (e.g.
-          // `===` on an element) take the any path and loud-reject instead
-          // of comparing tags.
-          const boxed = this.boxArrayElems(val, val.ty.elem);
-          return { reg: boxed.reg, ty: t };
-        }
+        // (cxxix-fix) The tag is the target's own (boxAny tags for an any
+        // target, the union member index for a union target — see
+        // boxArrayElems), and the returned value is typed as the target.
+        if (t.elem.k === 'any' || t.elem.k === 'union') return this.boxArrayElems(val, val.ty.elem, t.elem);
         // Widening into an opt layout (or anything else unprovable) has no
         // boxing mechanism: reject loudly instead of relabelling.
         throw unsupported('ANY_ESCAPE', 'array element type changes across opt boundary (6-7)');
@@ -10330,12 +10338,25 @@ export class Ctx {
   // element kinds whose box is provable are converted (the tag table mirrors
   // boxAny); the rest reject loudly (6-7) instead of silently misreading.
   // The source array value is consumed (its register is dropped in the exit
-  // block); the returned value is a fresh array typed arr<any>.
-  boxArrayElems(val, elemTy) {
+  // block); the returned value is a fresh array typed arr<targetElem>.
+  // (cxxix-fix) targetElem is the target element type. When it is a union,
+  // each element is boxed with the UNION MEMBER INDEX as its tag — the tag
+  // the union-boxing site and unionToStr agree on — NOT the boxAny tag:
+  // (number|string) has str=0, num=1, so a number boxed with the boxAny
+  // tag 0 collides with the string member and segfaults on === (the box
+  // payload is then bitcast as a string pointer). When it is any, the
+  // boxAny tag table applies.
+  boxArrayElems(val, elemTy, targetElem) {
     const base = elemTy.k === 'lit' && elemTy.base ? elemTy.base : elemTy;
     const ek = base.k;
-    const tag = { num: 0, str: 1, bool: 2, null: 3, undef: 4, arr: 5, obj: 6, cls: 6, fn: 7, sym: 8, enum: 0, tup: 5 }[ek];
-    if (tag === undefined) throw unsupported('ANY_ESCAPE', 'box ' + ek + '[] element into any[] without a provable box (6-7)');
+    let tag;
+    if (targetElem && targetElem.k === 'union') {
+      tag = unionOptIndex(targetElem, base);
+      if (tag < 0) throw unsupported('ANY_ESCAPE', 'box ' + ek + '[] element into ' + typeKey(targetElem) + ' without a union member (6-7)');
+    } else {
+      tag = { num: 0, str: 1, bool: 2, null: 3, undef: 4, arr: 5, obj: 6, cls: 6, fn: 7, sym: 8, enum: 0, tup: 5 }[ek];
+      if (tag === undefined) throw unsupported('ANY_ESCAPE', 'box ' + ek + '[] element into any[] without a provable box (6-7)');
+    }
     const isNullish = ek === 'null' || ek === 'undef';
     const src = val.reg;
     const len0 = this.fresh('r'); this.ins(len0 + ' = load ' + src + '+0 as u64');
@@ -10377,7 +10398,59 @@ export class Ctx {
     this.fn.block(Le);
     this.ins('!' + i);
     this.ins('!' + src);
-    return { reg: out, ty: arrT(ANY) };
+    return { reg: out, ty: arrT(targetElem || ANY) };
+  }
+  // (cxxix-fix, deep; Jev deep_rebuild 0.88/0.90) Rebuild an array of
+  // arrays into the target inner element layout: allocate a fresh outer
+  // array and, per element, coerce the inner array to the target inner
+  // element type (recursively — the inner coercion may itself be a deep
+  // rebuild for deeper nesting, or a narrowing rebuild for a union->scalar
+  // inner change). The source outer slots hold inner-array pointers
+  // (8-byte stride); the target outer array holds the rebuilt inner-array
+  // pointers. The source outer array is consumed (its register is dropped
+  // in the exit block). The inner array value passed to coerce is NOT
+  // dropped here: coerce drops it when it consumes it, and the stored
+  // result register is dropped once after the store (as in
+  // rebuildArrayElems).
+  rebuildNestedArrayElems(val, targetElem) {
+    const src = val.reg;
+    const len0 = this.fresh('r'); this.ins(len0 + ' = load ' + src + '+0 as u64');
+    const bytes = this.fresh('r'); this.ins(bytes + ' = mul ' + len0 + ', 8');
+    const total = this.fresh('r'); this.ins(total + ' = add ' + bytes + ', 16');
+    const out = this.fresh('r'); this.ins(out + ' = alloc ' + total);
+    this.ins('store ' + out + '+0, ' + len0 + ' as u64');
+    this.ins('store ' + out + '+8, ' + len0 + ' as u64');
+    this.ins('!' + len0); this.ins('!' + bytes); this.ins('!' + total);
+    const iSlot = this.fresh('s'); this.ins(iSlot + ' = stack_alloc 8');
+    const z0 = this.constI64(0); this.ins('store ' + iSlot + '+0, ' + z0 + ' as u64'); this.ins('!' + z0);
+    const Lc = this.newLabel('RNC'), Lb = this.newLabel('RNB'), Le = this.newLabel('RNE');
+    this.fn.jmp(Lc);
+    this.fn.block(Lc);
+    const len = this.fresh('r'); this.ins(len + ' = load ' + src + '+0 as u64');
+    const i = this.fresh('r'); this.ins(i + ' = load ' + iSlot + '+0 as u64');
+    const more = this.fresh('r'); this.ins(more + ' = ult ' + i + ', ' + len);
+    this.ins('!' + len);
+    this.fn.br(more, Lb, Le);
+    this.fn.block(Lb);
+    const off = this.fresh('r'); this.ins(off + ' = mul ' + i + ', 8');
+    const off2 = this.fresh('r'); this.ins(off2 + ' = add ' + off + ', 16');
+    const sp = this.fresh('r'); this.ins(sp + ' = ptr_add ' + src + ', ' + off2);
+    const inner = this.fresh('r'); this.ins(inner + ' = load ' + sp + '+0 as ptr');
+    const cv = this.coerce({ reg: inner, ty: val.ty.elem }, targetElem);
+    const dp = this.fresh('r'); this.ins(dp + ' = ptr_add ' + out + ', ' + off2);
+    this.ins('store ' + dp + '+0, ' + cv.reg + ' as ptr');
+    const cur = this.fresh('r'); this.ins(cur + ' = load ' + iSlot + '+0 as u64');
+    const nx = this.fresh('r'); this.ins(nx + ' = add ' + cur + ', 1');
+    this.ins('!' + cur);
+    this.ins('store ' + iSlot + '+0, ' + nx + ' as u64');
+    this.ins('!' + nx);
+    this.ins('!' + i); this.ins('!' + off); this.ins('!' + off2); this.ins('!' + sp); this.ins('!' + cv.reg);
+    this.ins('!' + dp);
+    this.fn.jmp(Lc);
+    this.fn.block(Le);
+    this.ins('!' + i);
+    this.ins('!' + src);
+    return { reg: out, ty: arrT(targetElem) };
   }
   coerceObjToDict(val, t, opts) {
     // (ciii-fix, DEF-TSA-AS-DICT-SEGFAULT) Rebuild an object value (objT)
