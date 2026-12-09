@@ -13800,15 +13800,98 @@ export function optChainRead(c, e, base) {
 }
 
 // ---------------- calls ----------------
+export function evalArgsSpreadTail(c, fnTy, argNodes) {
+  // (spread-tail) Positional args after a runtime-length spread: the
+  // pull() path below extracts one spread element per parameter by static
+  // index and never advances past the spread, so tail positional args were
+  // evaluated as extras and dropped (SILENT divergence: g(...[10], 5)
+  // printed 110 vs golden 115). Materialize the whole argument sequence
+  // into a runtime any[] in source order (positional values boxed, spread
+  // elements drained), then extract each parameter by static index as
+  // optT(ANY) so coerce's opt(any) present/tag dispatch assigns shortage,
+  // undefined and null correctly; a rest parameter drains the merged
+  // array from its own index. Only this shape takes the merge path; all
+  // other spread calls keep the pull() emission byte-identical.
+  const params = fnTy.params;
+  const fnTyOf = (t) => t && (t.k === 'fn' || (t.k === 'opt' && t.inner.k === 'fn') || (t.k === 'arr' && t.elem.k === 'fn'));
+  // A closure boxed as any loses its carried signature and env/self
+  // registers; reject loudly instead of silently miscalling.
+  for (const prm of params) {
+    if (fnTyOf(prm.ty)) throw unsupported('SPREAD_TAIL_FN', 'function-typed parameter with positional args after a runtime-length spread');
+  }
+  for (const a of argNodes) {
+    if (a.type !== 'SpreadElement' && fnTyOf(typeOfExpr(c, a))) {
+      throw unsupported('SPREAD_TAIL_FN', 'function value with positional args after a runtime-length spread');
+    }
+    if (a.type === 'SpreadElement') {
+      const st = typeOfExpr(c, a.argument);
+      if ((st.k === 'arr' || st.k === 'tup') && fnTyOf(elemTyOf(st, 0))) {
+        throw unsupported('SPREAD_TAIL_FN', 'function elements spread before positional args');
+      }
+    }
+  }
+  const arr = buildArray(c, [], ANY);
+  const arrSlot = c.fresh('s'); c.ins(arrSlot + ' = stack_alloc 8');
+  c.ins('store ' + arrSlot + '+0, ' + arr + ' as ptr'); c.ins('!' + arr);
+  for (const a of argNodes) {
+    if (a.type !== 'SpreadElement') {
+      arrPushVal(c, arrSlot, genExpr(c, a), arrT(ANY));
+      continue;
+    }
+    const v = genExpr(c, a.argument);
+    if (v.ty.k !== 'arr' && v.ty.k !== 'tup' && v.ty.k !== 'str') throw unsupported('SPREAD_TYPE', 'call spread of ' + v.ty.k);
+    if (v.ty.k === 'tup') {
+      // spreadIntoFrom's tuple path loads elements as ptr, corrupting
+      // numeric elements; extract statically with each element's type.
+      for (let i = 0; i < v.ty.elems.length; i++) {
+        arrPushVal(c, arrSlot, extractElem(c, v, i, elemTyOf(v.ty, i)), arrT(ANY));
+      }
+      c.ins('!' + v.reg);
+    } else {
+      spreadIntoFrom(c, arrSlot, v, ANY, 0);
+      c.ins('!' + v.reg);
+    }
+    if (v.present) c.ins('!' + v.present);
+  }
+  const out = [];
+  for (let i = 0; i < params.length; i++) {
+    const prm = params[i];
+    const merged = c.fresh('r'); c.ins(merged + ' = load ' + arrSlot + '+0 as ptr');
+    if (prm.rest) {
+      const elemTy = prm.ty.elem || ANY;
+      const rest = buildArray(c, [], elemTy);
+      const restSlot = c.fresh('s'); c.ins(restSlot + ' = stack_alloc 8');
+      c.ins('store ' + restSlot + '+0, ' + rest + ' as ptr'); c.ins('!' + rest);
+      spreadIntoFrom(c, restSlot, { reg: merged, ty: arrT(ANY) }, elemTy, i);
+      c.ins('!' + merged);
+      const restOut = c.fresh('r'); c.ins(restOut + ' = load ' + restSlot + '+0 as ptr');
+      out.push([restOut]);
+      break;
+    }
+    const elem = extractElem(c, { reg: merged, ty: arrT(ANY) }, i, optT(ANY));
+    c.ins('!' + merged);
+    out.push(coerceArg(c, elem, prm));
+  }
+  return { out, extra: [] };
+}
 export function evalArgsSpread(c, fnTy, argNodes) {
   // Call arguments containing spreads (batch 2). Argument sources are
   // pulled left-to-right in parameter order; a spread operand is evaluated
   // once when first pulled and its elements are extracted by static index
   // (out-of-range reads yield the undefined sentinel, matching the missing
-  // argument sentinel). Known divergence: positional args written AFTER a
-  // runtime-length array spread are not resumed (their values would need a
-  // runtime-indexed merge); rest parameters drain spreads with a runtime
-  // loop and are exact.
+  // argument sentinel). Positional args written AFTER a runtime-length
+  // (arr/str) spread take the any[] merge path above; tuple spreads have
+  // static length and resume here; rest parameters drain spreads with a
+  // runtime loop and are exact.
+  let seenRuntimeSpread = false;
+  for (const a of argNodes) {
+    if (a.type === 'SpreadElement') {
+      const st = typeOfExpr(c, a.argument);
+      if (st.k === 'arr' || st.k === 'str') seenRuntimeSpread = true;
+    } else if (seenRuntimeSpread) {
+      return evalArgsSpreadTail(c, fnTy, argNodes);
+    }
+  }
   const out = [];
   const extra = [];
   const params = fnTy.params;
