@@ -1,0 +1,12 @@
+null
+null
+true
+object
+true
+FB
+42
+42
+false
+number
+false
+42

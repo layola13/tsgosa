@@ -1,0 +1,12 @@
+42
+number
+false
+hi
+string
+false
+0
+number
+true
+
+string
+true
