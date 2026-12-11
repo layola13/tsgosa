@@ -1,0 +1,19 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "oracle_id_fix": {
+      "type": "choice",
+      "choice": "key_by_kind_id",
+      "confidence": 1.0,
+      "probabilities": {
+        "key_by_kind_id": 1.0,
+        "rename_ids": 0.0,
+        "dedupe_list": 0.0
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 574,
+    "output_tokens": 49
+  }
+}
