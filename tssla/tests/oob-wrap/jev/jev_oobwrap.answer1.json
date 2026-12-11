@@ -1,0 +1,39 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "named_write": {
+      "type": "choice",
+      "choice": "f64_range_drop",
+      "confidence": 0.82,
+      "probabilities": {
+        "f64_range_drop": 0.88,
+        "panic_named": 0.06,
+        "register_only": 0.06
+      }
+    },
+    "read_guard": {
+      "type": "choice",
+      "choice": "f64_range_guard",
+      "confidence": 0.84,
+      "probabilities": {
+        "f64_range_guard": 0.92,
+        "leave_read": 0.08
+      }
+    },
+    "sparse_huge": {
+      "type": "choice",
+      "choice": "dense_cap_panic",
+      "confidence": 0.97,
+      "probabilities": {
+        "dense_cap_panic": 0.98,
+        "drop_huge": 0.0,
+        "exact_grow": 0.0,
+        "register_only": 0.02
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 1066,
+    "output_tokens": 143
+  }
+}
