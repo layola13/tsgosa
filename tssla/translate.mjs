@@ -11045,7 +11045,7 @@ export class Ctx {
     if (val.ty.k === 'lit') val = { reg: val.reg, ty: val.ty.base, present: val.present };
     const tag = { num: 0, str: 1, bool: 2, null: 3, undef: 4, arr: 5, obj: 6, cls: 6, fn: 7, sym: 8, enum: 0, tup: 5, date: 9 }[val.ty.k];
     if (tag === undefined) { return val.reg; }
-    if (val.ty.k === 'num' || val.ty.k === 'enum' || val.ty.k === 'bool' || val.ty.k === 'date') {
+    if (val.ty.k === 'num' || val.ty.k === 'enum' || val.ty.k === 'bool') { // date is a ptr handle (tsa), boxes via ptr branch tag 9
       // (repr-matrix) scalar sentinel boxes by absent kind (tag 4
       // undefined / tag 3 null), not as a present num/bool payload.
       const slot = this.fresh('s'); this.ins(slot + ' = stack_alloc 8');
@@ -11869,7 +11869,14 @@ export class Ctx {
         const pv = this.fresh('r'); this.ins(pv + ' = bitcast ' + pay + ' as ptr'); this.ins('!' + pay);
         const sv = flatCompositeDisplay(this, { reg: pv, ty: cs.ty }, inspect);
         this.ins('store ' + resSlot + '+0, ' + sv.reg + ' as ptr'); this.ins('!' + sv.reg);
-      } else if (cs.ty.k === 'num' || cs.ty.k === 'date') {
+      } else if (cs.ty.k === 'date') {
+        const pv = this.fresh('r');
+        this.ins(pv + ' = bitcast ' + pay + ' as ptr');
+        this.ins('!' + pay);
+        const sv = this.toStr({ reg: pv, ty: cs.ty });
+        this.ins('store ' + resSlot + '+0, ' + sv.reg + ' as ptr');
+        this.ins('!' + sv.reg);
+      } else if (cs.ty.k === 'num') {
         const pv = this.fresh('r');
         this.ins(pv + ' = bitcast ' + pay + ' as f64');
         this.ins('!' + pay);
@@ -13203,7 +13210,12 @@ export function taggedEq(c, l, r) {
     c.fn.block(Lcase);
     let cmp = null;
     const ok = o.k === 'lit' ? o.base.k : o.k;
-    if (ok === 'num' || ok === 'enum' || ok === 'date') {
+    if (ok === 'date') {
+      const a = c.fresh('r'); c.ins(a + ' = bitcast ' + lp + ' as ptr');
+      const b = c.fresh('r'); c.ins(b + ' = bitcast ' + rp + ' as ptr');
+      cmp = c.fresh('r'); c.ins(cmp + ' = eq ' + a + ', ' + b);
+      c.ins('!' + a); c.ins('!' + b);
+    } else if (ok === 'num' || ok === 'enum') {
       const a = c.fresh('r'); c.ins(a + ' = bitcast ' + lp + ' as f64');
       const b = c.fresh('r'); c.ins(b + ' = bitcast ' + rp + ' as f64');
       cmp = c.fresh('r'); c.ins(cmp + ' = fcmp_eq ' + a + ', ' + b);
@@ -13871,9 +13883,9 @@ export function truthyTagged(c, v) {
     c.fn.block(Lcase);
     let t = null;
     const ok = o.k === 'lit' ? o.base.k : o.k;
-    if (ok === 'num' || ok === 'enum' || ok === 'date') {
+    if (ok === 'num' || ok === 'enum') {
       const f = c.fresh('r'); c.ins(f + ' = bitcast ' + pay + ' as f64');
-      t = c.truthy({ reg: f, ty: ok === 'date' ? { k: 'date' } : NUM });
+      t = c.truthy({ reg: f, ty: NUM });
     } else if (ok === 'str') {
       const p = c.fresh('r'); c.ins(p + ' = bitcast ' + pay + ' as ptr');
       t = c.truthy({ reg: p, ty: STR });
@@ -14038,7 +14050,7 @@ export function typeofValue(c, v) {
         c.fn.block(Lcase);
         let pv = null;
         const ok2 = o.k === 'lit' ? o.base.k : o.k;
-        if (ok2 === 'num' || ok2 === 'enum' || ok2 === 'str' || ok2 === 'date') { pv = c.fresh('r'); c.ins(pv + ' = bitcast ' + pay + ' as ' + (ok2 === 'str' ? 'ptr' : 'f64')); }
+        if (ok2 === 'num' || ok2 === 'enum' || ok2 === 'str' || ok2 === 'date') { pv = c.fresh('r'); c.ins(pv + ' = bitcast ' + pay + ' as ' + (ok2 === 'str' || ok2 === 'date' ? 'ptr' : 'f64')); }
         else if (ok2 === 'bool') { pv = pay; }
         const sv = typeofValue(c, { reg: pv, ty: o });
         c.ins('store ' + resSlot + '+0, ' + sv.reg + ' as ptr'); c.ins('!' + sv.reg);
