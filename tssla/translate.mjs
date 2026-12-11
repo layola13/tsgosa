@@ -10706,6 +10706,49 @@ export class Ctx {
     if (val.ty.k === 'cls' && t.k === 'cls') return { reg: val.reg, ty: t }; // subclass -> base
     if (val.ty.k === 'cls' && t.k === 'obj') return this.coerceClsToObj(val, t); // (x4) interface view: rebuild, never relabel
     if (val.ty.k === 'obj' && t.k === 'obj') {
+      // (i2-identity) Uniform-delta view: every target data field maps to
+      // a source field at a constant offset delta with identical opt/type
+      // and no method fields -> view pointer val+delta aliases truly
+      // (identity + write-through), instead of the copy rebuild's silent
+      // write-loss. Sentinel (0/1 absent) passes through unshifted.
+      {
+        let delta = null, ok = t.fields.length > 0;
+        for (let ti = 0; ti < t.fields.length && ok; ti++) {
+          const tf = t.fields[ti];
+          if (tf.ty.k === 'fn' || tf.symId != null || tf.kind === 'get' || tf.kind === 'set') { ok = false; break; }
+          const si = findField(val.ty.fields, tf.name);
+          if (si < 0) { ok = false; break; }
+          const sf = val.ty.fields[si];
+          if (fieldIsOpt(sf) !== fieldIsOpt(tf)) { ok = false; break; }
+          let sty = sf.ty; if (sty.k === 'opt') sty = sty.inner;
+          if (typeKey(sty) !== typeKey(fieldInner(tf))) { ok = false; break; }
+          const dd = fieldOffset(val.ty.fields, si) - fieldOffset(t.fields, ti);
+          if (delta === null) delta = dd;
+          else if (dd !== delta) ok = false;
+        }
+        if (ok && delta !== null && delta >= 0 &&
+            delta + fieldsSize(t.fields) <= fieldsSize(val.ty.fields)) {
+          if (delta === 0) return { reg: val.reg, ty: t };
+          const slot = this.fresh('s'); this.ins(slot + ' = stack_alloc 8');
+          this.ins('store ' + slot + '+0, ' + val.reg + ' as ptr');
+          const vi = this.fresh('r'); this.ins(vi + ' = bitcast ' + val.reg + ' as i64');
+          const sent = this.fresh('r'); this.ins(sent + ' = ult ' + vi + ', 2');
+          this.ins('!' + vi);
+          const Lsh = this.newLabel('OVS'), Ldn = this.newLabel('OVD');
+          this.fn.br(sent, Ldn, Lsh);
+          this.fn.block(Lsh);
+          const shifted = this.fresh('r');
+          this.ins(shifted + ' = ptr_add ' + val.reg + ', ' + delta);
+          this.ins('store ' + slot + '+0, ' + shifted + ' as ptr');
+          this.ins('!' + shifted);
+          this.fn.jmp(Ldn);
+          this.fn.block(Ldn);
+          this.ins('!' + val.reg);
+          const outv = this.fresh('r');
+          this.ins(outv + ' = load ' + slot + '+0 as ptr');
+          return { reg: outv, ty: t };
+        }
+      }
       // rebuild in the target layout (field order/presence may differ)
       const out = this.fresh('r');
       this.ins(out + ' = alloc ' + Math.max(8, fieldsSize(t.fields)));
@@ -12748,6 +12791,20 @@ export function loadCapture(c, cap) {
 export function fnValueOfDecl(c, fd, typeEnv) {
   const info = ensureDeclFunction(fd, typeEnv);
   const vtName = ensureVtConst(info.saName);
+  // (i2-identity, JEV intern_decl_closure 0.97/0.97) A function
+  // declaration is one object in JS: intern its closure value in an rt
+  // slot (lazy init) so repeated references are ===-identical instead of
+  // allocating a fresh [env,vt,arity] per reference.
+  const off = rtSlot('fndecl:' + info.saName, 'interned decl closure') * 8;
+  const cur = c.fresh('r');
+  c.ins(cur + ' = load rt+' + off + ' as ptr');
+  const isz = c.fresh('r');
+  c.ins(isz + ' = eq ' + cur + ', 0');
+  const Linit = c.newLabel('FDI'), Lskip = c.newLabel('FDS'), Ldone = c.newLabel('FDD');
+  c.fn.br(isz, Linit, Lskip);
+  c.fn.block(Lskip);
+  c.fn.jmp(Ldone);
+  c.fn.block(Linit);
   const fv = c.fresh('r');
   c.ins(fv + ' = alloc 24');
   c.ins('store ' + fv + '+0, 0 as ptr');
@@ -12756,7 +12813,17 @@ export function fnValueOfDecl(c, fd, typeEnv) {
   c.ins('store ' + fv + '+8, ' + va + ' as ptr');
   c.ins('!' + va);
   c.ins('store ' + fv + '+16, ' + info.fnTy.params.length + ' as i64');
-  return { reg: fv, ty: info.fnTy };
+  const z1 = c.fresh('r'); c.ins(z1 + ' = 0');
+  const dup = c.fresh('r'); c.ins(dup + ' = ptr_add ' + fv + ', ' + z1); c.ins('!' + z1);
+  c.ins('store rt+' + off + ', ' + dup + ' as ptr');
+  c.ins('!' + dup);
+  c.ins('!' + fv);
+  c.fn.jmp(Ldone);
+  c.fn.block(Ldone);
+  c.ins('!' + cur);
+  const out = c.fresh('r');
+  c.ins(out + ' = load rt+' + off + ' as ptr');
+  return { reg: out, ty: info.fnTy };
 }
 // create a closure value from a function job info + env register (env reg consumed? no: stored, caller drops)
 export function closureValue(c, info, envReg) {
@@ -13158,7 +13225,45 @@ export function strictEq(c, l, r, negate) {
   if ((l.ty.k === 'date') !== (r.ty.k === 'date')) {
     throw unsupported('DATE_EQUALITY', 'comparing a Date handle with ' + (l.ty.k === 'date' ? r.ty.k : l.ty.k));
   }
-  // pointer-like (including Date) and bool identity
+  // (i2-identity, JEV eq_normalize 0.82/0.80) cls vs obj(iface): the
+  // embedded view pointer is instance+viewBase (uniform delta), so raw
+  // pointer equality calls the same object unequal. Compare the view
+  // against cls+viewBase; raw equality still covers sentinel/sentinel
+  // and copy-adapter shapes (delta unknown -> raw only, registered).
+  if ((l.ty.k === 'cls' && r.ty.k === 'obj') || (l.ty.k === 'obj' && r.ty.k === 'cls')) {
+    const clsSide = l.ty.k === 'cls' ? l : r;
+    const objSide = l.ty.k === 'obj' ? l : r;
+    const ci = findClass(c.fc, clsSide.ty.name);
+    let viewBase = null;
+    if (ci) {
+      const lay = classLayout(ci);
+      let delta = null, ok = true;
+      for (let ti = 0; ti < objSide.ty.fields.length; ti++) {
+        const tf = objSide.ty.fields[ti];
+        if (tf.ty.k === 'fn') continue;
+        const si = lay.fields.findIndex(f => f.name === tf.name);
+        if (si < 0) { ok = false; break; }
+        const dd = fieldOffset(lay.fields, si) - fieldOffset(objSide.ty.fields, ti);
+        if (delta === null) delta = dd;
+        else if (dd !== delta) { ok = false; break; }
+      }
+      if (ok && delta !== null) viewBase = 8 + delta;
+    }
+    if (viewBase !== null && viewBase !== 0) {
+      const shifted = c.fresh('r');
+      c.ins(shifted + ' = ptr_add ' + clsSide.reg + ', ' + viewBase);
+      const e1 = c.fresh('r');
+      c.ins(e1 + ' = eq ' + objSide.reg + ', ' + shifted);
+      c.ins('!' + shifted);
+      const e2 = c.fresh('r');
+      c.ins(e2 + ' = eq ' + l.reg + ', ' + r.reg);
+      c.ins(out + ' = or ' + e1 + ', ' + e2);
+      c.ins('!' + e1); c.ins('!' + e2);
+      c.ins('!' + l.reg); c.ins('!' + r.reg);
+      return finish(out);
+    }
+  }
+  // pointer-like and bool identity
   c.ins(out + ' = eq ' + l.reg + ', ' + r.reg);
   c.ins('!' + l.reg); c.ins('!' + r.reg);
   return finish(out);
@@ -14224,6 +14329,48 @@ function isPureLvalue(node) {
 export function resolvePushTarget(c, node) {
   if (node.type === 'Identifier') {
     const v = c.lookup(node.name);
+    // (i2-identity) Module-level alias `const b = a` lives in rt slots,
+    // not locals: derive the alias origin from the rtVar initializer and
+    // write the grown array back to the origin (pointer-equality guard,
+    // same as the local path below).
+    if (!v || v.rtKey) {
+      const rv = rtVarOf(c.fc, node.name);
+      if (rv && rv.ty && rv.ty.k === 'arr' && rv.initNode &&
+          ((rv.initNode.type === 'Identifier' && rv.initNode.name !== node.name) ||
+           (rv.initNode.type === 'MemberExpression' && isPureLvalue(rv.initNode)))) {
+        const originNode = rv.initNode;
+        return {
+          ty: rv.ty,
+          read: () => rtVarLoad(c, rv.key),
+          write: (val) => {
+            const dup = c.fresh('r');
+            const z = c.fresh('r'); c.ins(z + ' = 0');
+            c.ins(dup + ' = ptr_add ' + val.reg + ', ' + z);
+            c.ins('!' + z);
+            const old = rtVarLoad(c, rv.key);
+            const origin = resolveTarget(c, originNode);
+            const cur = origin.read();
+            const curI = c.fresh('r'); c.ins(curI + ' = bitcast ' + cur.reg + ' as i64'); c.ins('!' + cur.reg);
+            const oldI = c.fresh('r'); c.ins(oldI + ' = bitcast ' + old.reg + ' as i64'); c.ins('!' + old.reg);
+            const eq = c.fresh('r'); c.ins(eq + ' = eq ' + curI + ', ' + oldI);
+            c.ins('!' + curI); c.ins('!' + oldI);
+            const Lyes = c.newLabel('RWB'), Lno = c.newLabel('RWN'), Lend = c.newLabel('RWE');
+            c.fn.br(eq, Lyes, Lno);
+            c.fn.block(Lyes);
+            origin.write({ reg: dup, ty: val.ty });
+            c.fn.jmp(Lend);
+            c.fn.block(Lno);
+            c.ins('!' + dup);
+            c.fn.jmp(Lend);
+            c.fn.block(Lend);
+            if (origin.baseReg) c.ins('!' + origin.baseReg);
+            const off = rtSlot(rv.key) * 8;
+            c.ins('store rt+' + off + ', ' + val.reg + ' as ptr');
+            c.ins('!' + val.reg);
+          },
+        };
+      }
+    }
     if (v && v.aliasOrigin && v.ty && v.ty.k === 'arr' && c.fnKind !== 'closure') {
       return {
         ty: v.ty,
@@ -14888,6 +15035,7 @@ export function genAssign(c, e) {
       const __info = c.lookup(e.left.name);
       if (__info) {
         if (e.right.type === 'MemberExpression' && v.ty && v.ty.k === 'arr' && c.fnKind !== 'closure' && isPureLvalue(e.right)) __info.aliasOrigin = e.right;
+        else if (e.right.type === 'Identifier' && v.ty && v.ty.k === 'arr' && c.fnKind !== 'closure') __info.aliasOrigin = e.right;
         else delete __info.aliasOrigin;
       }
     }
@@ -23057,6 +23205,9 @@ export function genVarDecl(c, st) {
       // (hashmap E9) alias origin: a local initialized from an array
       // element/field read aliases that storage (see resolvePushTarget).
       if (d.init && d.init.type === 'MemberExpression' && ty.k === 'arr' && c.fnKind !== 'closure' && isPureLvalue(d.init)) info.aliasOrigin = d.init;
+      // (i2-identity) identifier alias `const b = a`: grow through b must
+      // write back to a (guarded by pointer equality in resolvePushTarget).
+      else if (d.init && d.init.type === 'Identifier' && ty.k === 'arr' && c.fnKind !== 'closure') info.aliasOrigin = d.init;
     } else {
       const z = zeroValue(c, ty);
       if (z) c.storeVar(info, z);
