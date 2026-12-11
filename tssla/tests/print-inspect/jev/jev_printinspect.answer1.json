@@ -1,0 +1,30 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "any_tpl_generic": {
+      "type": "choice",
+      "choice": "keep_object",
+      "confidence": 0.64,
+      "probabilities": {
+        "join_guess": 0.01,
+        "keep_object": 0.76,
+        "panic_loud": 0.23
+      }
+    },
+    "scope": {
+      "type": "choice",
+      "choice": "wire_flat_plus_any",
+      "confidence": 0.91,
+      "probabilities": {
+        "any_only": 0.06,
+        "full_inspect": 0.01,
+        "register_only": 0.0,
+        "wire_flat_plus_any": 0.93
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 884,
+    "output_tokens": 97
+  }
+}

@@ -9995,7 +9995,11 @@ export class Ctx {
     return info;
   }
   loadVar(info) {
-    if (info.rtKey) return rtVarLoad(this, info.rtKey);
+    if (info.rtKey) {
+      const v = rtVarLoad(this, info.rtKey);
+      const rt = G.rtVars.get(info.rtKey);
+      return { ...v, displayLayout: rt && rt.displayLayout };
+    }
     let base = info.slot;
     if (info.cell) {
       const c = this.fresh('r');
@@ -10008,7 +10012,7 @@ export class Ctx {
         this.ins(p + ' = load ' + info.pslot + '+0 as i64');
         return { reg: v, ty: info.ty, present: p };
       }
-      return { reg: v, ty: info.ty };
+      return { reg: v, ty: info.ty, displayLayout: info.displayLayout };
     }
     const v = this.loadFrom(base, info.ty);
     if (info.ty.k === 'opt') {
@@ -10029,7 +10033,7 @@ export class Ctx {
     val = this.coerce(val, info.ty);
     // Layout evidence accompanies a value only within this compilation.
     // Never attach it to mutable/captured storage or to the any box ABI.
-    if (rememberDisplayLayout && !info.cell && info.ty.k === 'any') {
+    if (rememberDisplayLayout && info.ty.k === 'any') {
       info.displayLayout = val.displayLayout;
     }
     if (info.cell) {
@@ -11808,6 +11812,8 @@ export class Ctx {
         return { reg: out, ty: STR };
       }
       case 'date': return dateDisplay(this, val, dateStringFormatter());
+      case 'arr': case 'tup': case 'obj': case 'cls':
+        return flatCompositeDisplay(this, val, false);
       case 'bool': {
         // (any-absent-residual) bool sentinel -1 stringifies as
         // undefined, not true.
@@ -12717,13 +12723,13 @@ export function genIdent(c, e) {
   if (name === 'undefined') return { reg: null, ty: UNDEF };
   const v = c.lookup(name);
   if (v) {
-    if (v.rtKey) return rtVarLoad(c, v.rtKey);
+    if (v.rtKey) { const rv = rtVarLoad(c, v.rtKey); const rt = G.rtVars.get(v.rtKey); return { ...rv, displayLayout: rt && rt.displayLayout }; }
     return c.loadVar(v);
   }
   const cap = c.captures.get(name);
   if (cap) return loadCapture(c, cap);
   const rv = rtVarOf(c.fc, name);
-  if (rv) return rtVarLoad(c, rv.key);
+  if (rv) { const rvv = rtVarLoad(c, rv.key); return { ...rvv, displayLayout: rv.displayLayout }; }
   if (c.fc.nsVars) {
     // namespace member used unqualified inside its own namespace body
   }
@@ -12784,6 +12790,7 @@ export function rtVarStore(c, key, val) {
     c.ins('store rt+' + poff + ', ' + (val.present || '1') + ' as i64');
     if (val.present) c.ins('!' + val.present);
   }
+  return val;
 }
 export function loadCapture(c, cap) {
   if (cap.cell) {
@@ -14063,7 +14070,9 @@ export function unionToStr(c, v, inspectDate = false) {
     else { pv = c.fresh('r'); c.ins(pv + ' = bitcast ' + pay + ' as ptr'); }
     const sv = inspectDate && ok === 'date'
       ? dateDisplay(c, { reg: pv, ty: o })
-      : c.toStr({ reg: pv, ty: o });
+      : inspectDate && (ok === 'arr' || ok === 'tup' || ok === 'obj' || ok === 'cls')
+        ? flatCompositeDisplay(c, { reg: pv, ty: o }, true)
+        : c.toStr({ reg: pv, ty: o });
     c.ins('store ' + resSlot + '+0, ' + sv.reg + ' as ptr'); c.ins('!' + sv.reg);
     c.fn.jmp(Lend);
     c.fn.block(Lnext);
@@ -14227,9 +14236,9 @@ export function genUnary(c, e) {
       if (v.ty.k === 'any' || v.ty.k === 'union') throw unsupported('ANY_ESCAPE', 'unary - on tagged value');
       const inner = v.ty.k === 'opt' ? { reg: v.reg, ty: v.ty.inner } : v;
       if (v.ty.k === 'opt' && v.present) c.ins('!' + v.present);
-      const z = c.constF64(0);
+      const z = c.constF64(-1);
       const out = c.fresh('r');
-      c.ins(out + ' = fsub ' + z + ', ' + inner.reg);
+      c.ins(out + ' = fmul ' + inner.reg + ', ' + z);
       c.ins('!' + z); c.ins('!' + inner.reg);
       return { reg: out, ty: NUM };
     }
@@ -16152,7 +16161,7 @@ function compositeDisplayLayout(v) {
 
 function flatAtomKind(t) {
   const k = scalarKind(t);
-  return k === 'num' || k === 'bool' ? k : null;
+  return k === 'num' || k === 'bool' || k === 'str' ? k : null;
 }
 
 function flatAtomText(c, value, kind, inspect) {
@@ -16171,8 +16180,29 @@ function concatDisplay(c, left, right) {
 }
 
 function flatCompositeDisplay(c, v, inspect) {
-  if (v.ty.k === 'obj') {
-    const fields = v.ty.fields;
+  if (v.ty.k === 'tup') {
+    const elems = v.ty.elems;
+    if (elems.length > 4 || elems.some(t => !flatAtomKind(t))) {
+      throw unsupported(inspect ? 'INSPECT_ARRAY' : 'STRING_ARRAY', 'requires a short flat tuple');
+    }
+    if (!elems.length) { c.dropV(v); return c.litStr(inspect ? '[]' : ''); }
+    let acc = c.litStr(inspect ? '[ ' : '').reg;
+    elems.forEach((t, i) => {
+      const n = c.fresh('r');
+      c.ins(n + ' = load ' + v.reg + '+' + (i * 8) + ' as ' + saTy(t));
+      if (i) acc = concatDisplay(c, acc, c.litStr(inspect ? ', ' : ',').reg);
+      acc = concatDisplay(c, acc, flatAtomText(c, n, flatAtomKind(t), inspect));
+    });
+    c.dropV(v);
+    if (inspect) acc = concatDisplay(c, acc, c.litStr(' ]').reg);
+    return { reg: acc, ty: STR };
+  }
+  if (v.ty.k === 'obj' || v.ty.k === 'cls') {
+    const isCls = v.ty.k === 'cls';
+    const ci = isCls ? findClass(c.fc, v.ty.name) : null;
+    if (isCls && !ci) throw unsupported(inspect ? 'INSPECT_RECORD' : 'STRING_RECORD', 'unknown class ' + v.ty.name);
+    const fields = isCls ? classLayout(ci).fields : v.ty.fields;
+    const baseOff = isCls ? 8 : 0;
     // A direct plain-record literal has known property insertion order.
     // Bound the default Node one-line format rather than guessing how it
     // wraps, quotes keys or invokes conversion hooks.
@@ -16181,14 +16211,18 @@ function flatCompositeDisplay(c, v, inspect) {
         ['toString', 'valueOf', '__proto__'].includes(f.name))) {
       throw unsupported(inspect ? 'INSPECT_RECORD' : 'STRING_RECORD', 'requires a short flat plain record literal');
     }
-    if (!inspect || !fields.length) {
+    if (!inspect) {
       c.dropV(v);
-      return c.litStr(inspect ? '{}' : '[object Object]');
+      return c.litStr('[object Object]');
     }
-    let acc = c.litStr('{ ').reg;
+    if (!fields.length) {
+      c.dropV(v);
+      return c.litStr(isCls ? v.ty.name + ' {}' : '{}');
+    }
+    let acc = c.litStr(isCls ? v.ty.name + ' { ' : '{ ').reg;
     fields.forEach((f, i) => {
       const n = c.fresh('r');
-      c.ins(n + ' = load ' + v.reg + '+' + fieldOffset(fields, i) + ' as ' + saTy(f.ty));
+      c.ins(n + ' = load ' + v.reg + '+' + (baseOff + fieldOffset(fields, i)) + ' as ' + saTy(f.ty));
       acc = concatDisplay(c, acc, c.litStr((i ? ', ' : '') + f.name + ': ').reg);
       acc = concatDisplay(c, acc, flatAtomText(c, n, flatAtomKind(f.ty), true));
     });
@@ -16196,8 +16230,9 @@ function flatCompositeDisplay(c, v, inspect) {
     return { reg: concatDisplay(c, acc, c.litStr(' }').reg), ty: STR };
   }
 
-  const kind = flatAtomKind(v.ty.elem);
-  if (!kind) throw unsupported(inspect ? 'INSPECT_ARRAY' : 'STRING_ARRAY', 'requires a flat numeric or boolean array');
+  const elemTy = v.ty.elem && v.ty.elem.k === 'opt' ? v.ty.elem.inner : v.ty.elem;
+  const kind = flatAtomKind(elemTy);
+  if (!kind) throw unsupported(inspect ? 'INSPECT_ARRAY' : 'STRING_ARRAY', 'requires a flat scalar array');
   const slot = c.fresh('s'); c.ins(slot + ' = stack_alloc 8');
   const len = c.fresh('r'); c.ins(len + ' = load ' + v.reg + '+0 as u64');
   const cap = c.fresh('r'); c.ins(cap + ' = load ' + v.reg + '+8 as u64');
@@ -16217,11 +16252,33 @@ function flatCompositeDisplay(c, v, inspect) {
   c.fn.block(Lnz);
   save(c.litStr(inspect ? '[ ' : '').reg);
   const item = (i) => {
+    const isOpt = v.ty.elem.k === 'opt';
     const reg = c.fresh('r');
-    c.ins(reg + ' = load ' + v.reg + '+' + (16 + i * 8) + ' as ' + (kind === 'num' ? 'f64' : 'i64'));
+    c.ins(reg + ' = load ' + v.reg + '+' + (16 + i * (isOpt ? 16 : 8)) + ' as ' + (kind === 'num' ? 'f64' : kind === 'str' ? 'ptr' : 'i64'));
     const prefix = c.fresh('r'); c.ins(prefix + ' = load ' + slot + '+0 as ptr');
     const withSep = i ? concatDisplay(c, prefix, c.litStr(inspect ? ', ' : ',').reg) : prefix;
+    if (!isOpt) { save(concatDisplay(c, withSep, flatAtomText(c, reg, kind, inspect))); return; }
+    const pres = c.fresh('r');
+    c.ins(pres + ' = load ' + v.reg + '+' + (16 + i * 16 + 8) + ' as i64');
+    const has = c.fresh('r'); c.ins(has + ' = eq ' + pres + ', 1');
+    const Lt = c.newLabel('DISP_OPT_T'), Lf = c.newLabel('DISP_OPT_F'), Le = c.newLabel('DISP_OPT_E');
+    c.fn.br(has, Lt, Lf);
+    c.fn.block(Lt);
+    c.ins('!' + pres);
     save(concatDisplay(c, withSep, flatAtomText(c, reg, kind, inspect)));
+    c.fn.jmp(Le);
+    c.fn.block(Lf);
+    c.ins('!' + reg);
+    const isNull = c.fresh('r'); c.ins(isNull + ' = eq ' + pres + ', 2'); c.ins('!' + pres);
+    const Ln = c.newLabel('DISP_OPT_N'), Lu = c.newLabel('DISP_OPT_U');
+    c.fn.br(isNull, Ln, Lu);
+    c.fn.block(Ln);
+    save(concatDisplay(c, withSep, c.litStr(inspect ? 'null' : '').reg));
+    c.fn.jmp(Le);
+    c.fn.block(Lu);
+    save(concatDisplay(c, withSep, c.litStr(inspect ? 'undefined' : '').reg));
+    c.fn.jmp(Le);
+    c.fn.block(Le);
   };
   item(0);
   for (let i = 1; i < 4; i++) {
@@ -16332,6 +16389,11 @@ export function printValue(c, v, err) {
     }
     case 'null': if (v.reg) c.ins('!' + v.reg); c.ins('call ' + P + 'const(&TSC_NULL_S, 4)'); return;
     case 'undef': if (v.reg) c.ins('!' + v.reg); c.ins('call ' + P + 'const(&TSC_UNDEF_S, 9)'); return;
+    case 'arr': case 'tup': case 'obj': case 'cls': {
+      const text = flatCompositeDisplay(c, v, true);
+      c.ins('call ' + P + 'str(' + text.reg + ')'); c.ins('!' + text.reg);
+      return;
+    }
     case 'date': {
       const text = dateDisplay(c, v);
       c.ins('call ' + P + 'str(' + text.reg + ')'); c.ins('!' + text.reg);
@@ -21043,7 +21105,6 @@ L_ENTRY:
     nil = eq bits, ${NULL_NUM_BITS}
     absent = or undef, nil
     !undef
-    !nil
     br absent -> L_ABSENT, L_VALUE
 L_ABSENT:
     !absent
@@ -21051,16 +21112,26 @@ L_ABSENT:
     !v
     inspect_a = ne inspect, 0
     !inspect
-    br inspect_a -> L_MISSING, L_BLANK
+    br inspect_a -> L_MISSING, L_BLANK2
+L_BLANK2:
+    !inspect_a
+    !nil
+    blank2 = call @__ts_str_const(&TSC_ZERO_S, 0)
+    return blank2
 L_MISSING:
     !inspect_a
-    panic(77056)
-L_BLANK:
-    !inspect_a
-    blank = call @__ts_str_const(&TSC_ZERO_S, 0)
-    return blank
+    br nil -> L_NIL, L_UNDEF
+L_NIL:
+    !nil
+    nulls = call @__ts_str_const(&TSC_NULL_S, 4)
+    return nulls
+L_UNDEF:
+    !nil
+    undefs = call @__ts_str_const(&TSC_UNDEF_S, 9)
+    return undefs
 L_VALUE:
     !absent
+    !nil
     negz = eq bits, 9223372036854775808
     want = ne inspect, 0
     !inspect
@@ -21098,8 +21169,9 @@ L_FINITE:
     br safe -> L_INTEGER, L_RANGE
 L_RANGE:
     !safe
+    rs = call @__ts_num_str(v)
     !v
-    panic(77056)
+    return rs
 L_INTEGER:
     !safe
     iv = fptosi v as i64
@@ -21111,7 +21183,9 @@ L_INTEGER:
 L_FRACTION:
     !exact
     !iv
-    panic(77056)
+    fs = call @__ts_num_str(v)
+    !v
+    return fs
 L_RENDER:
     !exact
     text = call @__ts_i64_str(iv)
@@ -21134,17 +21208,139 @@ L_RENDER:
     return text
 L_MISSING:
     !valid
-    !v
     want = ne inspect, 0
     !inspect
     br want -> L_UNSUPPORTED, L_BLANK
 L_UNSUPPORTED:
     !want
+    isu = eq v, -1
+    br isu -> L_BUNDEF, L_BNULLCHK
+L_BUNDEF:
+    !isu
+    !v
+    bu = call @__ts_str_const(&TSC_UNDEF_S, 9)
+    return bu
+L_BNULLCHK:
+    !isu
+    isn = eq v, -2
+    br isn -> L_BNULL, L_BBAD
+L_BNULL:
+    !isn
+    !v
+    bn = call @__ts_str_const(&TSC_NULL_S, 4)
+    return bn
+L_BBAD:
+    !isn
+    !v
     panic(77056)
 L_BLANK:
     !want
+    !v
     blank = call @__ts_str_const(&TSC_ZERO_S, 0)
     return blank
+
+@const TSA_FLAT_QUOTE = utf8:"'"
+@__ts_flat_str_text(v: ptr, inspect: i64) -> ptr:
+L_ENTRY:
+    isundef = eq v, 0
+    br isundef -> L_UNDEF, L_NULLCHK
+L_UNDEF:
+    !isundef
+    wantu = ne inspect, 0
+    !inspect
+    br wantu -> L_URENDER, L_UBLANK
+L_URENDER:
+    !wantu
+    us = call @__ts_str_const(&TSC_UNDEF_S, 9)
+    return us
+L_UBLANK:
+    !wantu
+    ub = call @__ts_str_const(&TSC_ZERO_S, 0)
+    return ub
+L_NULLCHK:
+    !isundef
+    isnull = eq v, 1
+    br isnull -> L_NULL, L_VALUE
+L_NULL:
+    !isnull
+    wantn = ne inspect, 0
+    !inspect
+    br wantn -> L_NRENDER, L_NBLANK
+L_NRENDER:
+    !wantn
+    ns = call @__ts_str_const(&TSC_NULL_S, 4)
+    return ns
+L_NBLANK:
+    !wantn
+    nb = call @__ts_str_const(&TSC_ZERO_S, 0)
+    return nb
+L_VALUE:
+    !isnull
+    want = ne inspect, 0
+    !inspect
+    br want -> L_QUOTE, L_PLAIN
+L_PLAIN:
+    !want
+    return v
+L_QUOTE:
+    !want
+    n = load v+0 as u64
+    i_slot = stack_alloc 8
+    store i_slot+0, 0 as u64
+    jmp L_C
+L_C:
+    i = load i_slot+0 as u64
+    done = uge i, n
+    br done -> L_OK, L_B
+L_B:
+    !done
+    src = ptr_add v, 8
+    src2 = ptr_add src, i
+    !src
+    b = load src2+0 as u8
+    !src2
+    !i
+    isq = eq b, 39
+    isbs = eq b, 92
+    ctrl = ult b, 32
+    del = eq b, 127
+    bad1 = or isq, isbs
+    !isq
+    !isbs
+    bad2 = or ctrl, del
+    !ctrl
+    !del
+    bad = or bad1, bad2
+    !bad1
+    !bad2
+    !b
+    br bad -> L_BAD, L_NEXT
+L_BAD:
+    !bad
+    !n
+    !v
+    panic(77056)
+L_NEXT:
+    !bad
+    i2 = load i_slot+0 as u64
+    i3 = add i2, 1
+    !i2
+    store i_slot+0, i3 as u64
+    !i3
+    jmp L_C
+L_OK:
+    !done
+    !i
+    !n
+    q1 = call @__ts_str_const(&TSA_FLAT_QUOTE, 1)
+    mid = call @__ts_str_concat(q1, v)
+    !q1
+    !v
+    q2 = call @__ts_str_const(&TSA_FLAT_QUOTE, 1)
+    out = call @__ts_str_concat(mid, q2)
+    !mid
+    !q2
+    return out
 `;
 
 const DATE_UTC_PRELUDE = `
@@ -23879,7 +24075,9 @@ export function genSegment(c, stmts, keyPrefix, nsQn) {
           else if ((d.init.type === 'ArrowFunctionExpression' || d.init.type === 'FunctionExpression') && info.ty.k === 'fn') v = genFnValueInternal(c, d.init, info.ty, null);
           else v = genExpr(c, d.init);
           excRouteIfThrown(c, v);
-          rtVarStore(c, key, v);
+          const sv = rtVarStore(c, key, v);
+          // (print-inspect) top-level const any keeps display layout evidence
+          if (st.kind === 'const' && info.ty.k === 'any') info.displayLayout = sv.displayLayout;
         }
         break;
       case 'ExportNamedDeclaration':
