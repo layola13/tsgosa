@@ -29,6 +29,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 const TOOLS = process.env.TSSLA_TOOLS || '/media/vdb/tssla/tools';
+const DATE_STRING_UTC = process.env.TSSLA_DATE_TZ === 'UTC';
 const require2 = createRequire(path.join(TOOLS, 'noop.js'));
 const { parseSync } = require2('oxc-parser');
 
@@ -44,7 +45,7 @@ const { parseSync } = require2('oxc-parser');
 // -> Reject UNSUPPORTED_MAPPED_TYPE; bridge unavailable at startup ->
 // Reject BRIDGE_UNAVAILABLE. Never a silent fallback to hand-rolled typing.
 import { mapTsrsType } from './map-tsrs-type.mjs';
-import { REPR, materializeAbsent } from './repr.mjs';
+import { PRESENT_NAN_BITS, PTR_KINDS, REPR, materializeAbsent } from './repr.mjs';
 let __bridge = null, __bridgeErr = null;
 try {
   const __requireBridge = createRequire(import.meta.url);
@@ -367,6 +368,7 @@ function arrElemCrossesBoxedBoundary(a, b) {
 // relabels reject (str[]->num[] silent, num[]->str[] segfault); complex
 // pairs (cls/obj/fn/dict/...) keep their existing behaviour.
 function scalarKind(t) { const b = t.k === 'lit' && t.base ? t.base : t; return b.k === 'enum' ? 'num' : b.k; }
+function isDateSlot(t) { return t.k === 'date' || (t.k === 'opt' && t.inner.k === 'date'); }
 function arrElemContained(a, b) {
   if (typeKey(a) === typeKey(b)) return true;
   if (a.k === 'arr' && b.k === 'arr') return arrElemContained(a.elem, b.elem);
@@ -391,6 +393,7 @@ function arrElemContained(a, b) {
   }
   if (b.k === 'union') return unionOptIndex(b, a) >= 0;
   if (b.k === 'opt') return scalarKind(a) === scalarKind(b.inner);
+  if (a.k === 'date' || b.k === 'date') return false; // no relabelling other heap layouts as Date cells
   const ka = scalarKind(a), kb = scalarKind(b);
   const isScalar = k => k === 'num' || k === 'str' || k === 'bool' || k === 'null' || k === 'undef';
   if (isScalar(ka) || isScalar(kb)) return ka === kb;
@@ -455,8 +458,8 @@ export function findField(fields, name) {
   return -1;
 }
 
-// ---------------- module state ----------------
-export const G = {
+// ---------------- active compilation state ----------------
+const createCompilationState = () => ({
   files: new Map(),        // abs path -> {program, dir, prefix, decls}
   order: [],               // file keys in load order (imports first)
   consts: [],              // @const lines
@@ -466,16 +469,23 @@ export const G = {
   funcs: [],               // emitted SA function texts
   fnQueue: [],             // pending codegen jobs
   classes: new Map(),      // name -> class info
+  classInsts: new Map(),   // instKey -> {ci, tenv}
   enums: new Map(),        // name -> {members:[{name,value}], file}
   ifaces: new Map(),       // name -> type (obj/fn/union...) with file scope for resolution
   aliases: new Map(),
   functions: new Map(),    // saName -> fn info
+  rtVars: new Map(),       // key -> {ty, initNode, fc, name, key}
   anonN: 0,
   strLits: [],             // [{key, bytes}] materialized in rt
   symDecls: 0,
   dictEnabled: false, // (objfield) set when a Record<string, V> resolves to a dict
   setEnabled: false, // (prim_set) set when a Set<T> resolves (type or new Set)
-};
+  instKey(s) {
+    let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+    return 'i' + (h >>> 0).toString(36);
+  },
+});
+export let G = createCompilationState();
 export function rtSlot(key, comment) {
   if (G.rtIndex.has(key)) return G.rtIndex.get(key);
   const i = G.rtSlots.length; G.rtSlots.push({ key, comment: comment || '' }); G.rtIndex.set(key, i); return i;
@@ -1521,7 +1531,7 @@ export function saTy(t) {
   if (!t) return 'void';
   switch (t.k) {
     case 'num': case 'enum': return 'f64';
-    case 'date': return 'f64'; // dates are f64 ms everywhere (e.g. @__ts_date_iso(ms: f64))
+    case 'date': return 'ptr'; // identity handle; Date helpers still take f64 milliseconds
     case 'lit': return saTy(t.base);
     case 'bool': return 'i64';
     case 'dict': return 'ptr'; // a dict is a heap header pointer
@@ -7730,7 +7740,7 @@ L_NAN:
     !b
     !n
     !s
-    nan = bitcast 9221120237041090561 as f64
+    nan = bitcast ${PRESENT_NAN_BITS} as f64
     return nan
 
 @__ts_parse_int(s: ptr, radix: i64) -> f64:
@@ -8061,7 +8071,7 @@ L_NAN:
     !b
     !n
     !s
-    nan = bitcast 9221120237041090561 as f64
+    nan = bitcast ${PRESENT_NAN_BITS} as f64
     return nan
 
 @__ts_parse_float(s: ptr) -> f64:
@@ -8566,7 +8576,7 @@ L_NAN:
     !b
     !n
     !s
-    nan = bitcast 9221120237041090561 as f64
+    nan = bitcast ${PRESENT_NAN_BITS} as f64
     return nan
 
 @__ts_is_nan(v: f64) -> i64:
@@ -9396,7 +9406,7 @@ L_DRETR:
 L_NAN:
     !b
     !s
-    nan = bitcast 9221120237041090561 as f64
+    nan = bitcast ${PRESENT_NAN_BITS} as f64
     return nan
 
 @__ts_uri_encode(s: ptr) -> ptr:
@@ -9993,16 +10003,22 @@ export class Ctx {
       this.ins(p + ' = load ' + info.pslot + '+0 as i64');
       return { reg: v, ty: info.ty, present: p };
     }
-    return { reg: v, ty: info.ty };
+    return { reg: v, ty: info.ty, displayLayout: info.displayLayout };
   }
   loadFrom(baseReg, ty) {
     const v = this.fresh('r');
     this.ins(v + ' = load ' + baseReg + '+0 as ' + saTyVal(ty));
     return v;
   }
-  storeVar(info, val) {
+  storeVar(info, val, rememberDisplayLayout = false) {
     if (info.rtKey) { rtVarStore(this, info.rtKey, val); return; }
+    if (info.displayLayout) throw unsupported('CONST_ASSIGN', 'cannot reassign const ' + info.name);
     val = this.coerce(val, info.ty);
+    // Layout evidence accompanies a value only within this compilation.
+    // Never attach it to mutable/captured storage or to the any box ABI.
+    if (rememberDisplayLayout && !info.cell && info.ty.k === 'any') {
+      info.displayLayout = val.displayLayout;
+    }
     if (info.cell) {
       const c = this.fresh('r');
       this.ins(c + ' = load ' + info.slot + '+0 as ptr');
@@ -10049,7 +10065,7 @@ export class Ctx {
     if ((val.ty.k === 'undef' || val.ty.k === 'null') && t.k !== 'opt' && t.k !== 'any' && t.k !== 'union') {
       if (val.ty.k === t.k) return val; // already the target type; a fresh sentinel here would leak val.reg (gap #2)
       // (repr-matrix, d31) undefined/null flowing into a slot materializes
-      // the table sentinel for its kind (num/date NaN payload 1/2, bool
+      // the table sentinel for its kind (num NaN payload 1/2, bool
       // -1/-2, str/ptr 0/1).
       return { reg: this.absentSentinel(t, val.ty.k === 'null' ? 'null' : 'undefined'), ty: t };
     }
@@ -10135,7 +10151,8 @@ export class Ctx {
       // register, losing present (opt -> any TRAP/SILENT). Dispatch on
       // present. (opt-null-flavor) present is tristate, so the absent
       // branch boxes the null tag for present=2, undefined for 0.
-      if (!val.present) return { reg: this.boxAny({ reg: val.reg, ty: val.ty.inner }), ty: ANY };
+      const displayLayout = compositeDisplayLayout({ ty: val.ty.inner });
+      if (!val.present) return { reg: this.boxAny({ reg: val.reg, ty: val.ty.inner }), ty: ANY, displayLayout };
       const slot = this.fresh('s'); this.ins(slot + ' = stack_alloc 8');
       const has = this.fresh('r'); this.ins(has + ' = eq ' + val.present + ', 1');
       const Lt = this.newLabel('OAT'), Lf = this.newLabel('OAF'), Le = this.newLabel('OAE');
@@ -10160,9 +10177,11 @@ export class Ctx {
       this.fn.jmp(Le);
       this.fn.block(Le);
       const out = this.fresh('r'); this.ins(out + ' = load ' + slot + '+0 as ptr');
-      return { reg: out, ty: ANY };
+      return { reg: out, ty: ANY, displayLayout };
     }
-    if (t.k === 'any' && val.ty.k !== 'any') return { reg: this.boxAny(val), ty: ANY };
+    if (t.k === 'any' && val.ty.k !== 'any') {
+      return { reg: this.boxAny(val), ty: ANY, displayLayout: compositeDisplayLayout(val) };
+    }
     // (pidx-census) any into a union: if no member is any, the value cannot
     // be placed in the {idx, payload} box without a runtime tag dispatch the
     // translator does not implement - the generic unbox below would load the
@@ -10255,6 +10274,11 @@ export class Ctx {
         this.fn.block(Lbad);
         this.ins('!' + val.reg);
         storeVal(t.k === 'fn' ? this.undefSentinel(t) : zeroObjArr());
+      } else if (t.k === 'date') {
+        // The Date handle has no any tag in this ABI. Null and undefined
+        // were handled above; no other tag can contain a Date handle.
+        this.ins('!' + tag); this.ins('!' + val.reg);
+        this.ins('panic(77055)');
       } else {
         this.ins('!' + tag);
         const v = this.fresh('r');
@@ -10453,6 +10477,9 @@ export class Ctx {
       return { reg: out, ty: t };
     }
     if (val.ty.k === 'opt' && t.k !== 'opt') {
+      if ((val.ty.inner.k === 'date' || t.k === 'date') && val.ty.inner.k !== t.k) {
+        throw unsupported('DATE_COERCE', 'incompatible Date handle conversion (' + val.ty.inner.k + ' -> ' + t.k + ')');
+      }
       // (ptr-slot) an opt ptr value into a bare ptr slot keeps its
       // absent kind: present payload passes, undefined-absent is the
       // 0 sentinel, null-absent the 1 sentinel. Other kinds keep the
@@ -10839,6 +10866,9 @@ export class Ctx {
     }
     if (val.ty.k === 'fn' && t.k === 'fn') return { reg: val.reg, ty: t };
     if (t.k === 'str' && val.ty.k === 'str') return val;
+    if (val.ty.k === 'date' || t.k === 'date') {
+      throw unsupported('DATE_COERCE', 'incompatible Date handle conversion (' + val.ty.k + ' -> ' + t.k + ')');
+    }
     // fallthrough: accept representation-compatible coercion
     return { reg: val.reg, ty: t };
   }
@@ -11460,7 +11490,7 @@ export class Ctx {
     const r = this.fresh('r');
     // fmtFloat cannot express NaN/Infinity (it silently emitted 0.0/1.0);
     // emit the exact bit patterns instead (line D fix, see RESULT).
-    if (Number.isNaN(x)) this.ins(r + ' = bitcast 9221120237041090561 as f64');
+    if (Number.isNaN(x)) this.ins(r + ' = bitcast ' + PRESENT_NAN_BITS + ' as f64');
     else if (x === Infinity) this.ins(r + ' = bitcast 9218868437227405312 as f64');
     else if (x === -Infinity) this.ins(r + ' = bitcast 18444492273895866368 as f64');
     else this.ins(r + ' = ' + fmtFloat(x));
@@ -11538,7 +11568,7 @@ export class Ctx {
         return c;
       }
       case 'null': case 'undef': this.ins(c + ' = 0'); if (val.reg) this.ins('!' + val.reg); return c;
-      case 'arr': case 'obj': case 'cls': case 'fn': case 'dict': case 'set': case 'tup': case 'sym': {
+      case 'arr': case 'obj': case 'cls': case 'fn': case 'dict': case 'set': case 'tup': case 'sym': case 'date': {
         // (ptr-slot) both sentinels falsy: 0 undefined, 1 null.
         const nz = this.fresh('r'); this.ins(nz + ' = ne ' + val.reg + ', 0');
         const no = this.fresh('r'); this.ins(no + ' = ne ' + val.reg + ', 1');
@@ -11633,8 +11663,8 @@ export class Ctx {
   }
   // (repr-matrix, JEV table_driven 1.0/1.0) Materialize the absent
   // sentinel for a slot kind from the repr.mjs table descriptor:
-  // num/enum/date NaN payload 1/2, bool -1/-2, str/ptr 0/1,
-  // anything else the 0 sentinel.
+  // num/enum NaN payload 1/2, bool -1/-2, str/ptr 0/1,
+  // anything else the 0 sentinel. Date uses the pointer encoding.
   absentSentinel(ty, absentKind) {
     const d = materializeAbsent(ty.k, absentKind);
     if (d.emit === 'nan-bits') {
@@ -11721,55 +11751,7 @@ export class Ctx {
         this.ins(out + ' = load ' + slot + '+0 as ptr');
         return { reg: out, ty: STR };
       }
-      case 'date': {
-        // (d31-qq) sentinel NaN bits stringify as undefined/null, like num;
-        // any other NaN is an invalid date, otherwise the ISO string.
-        const bits = this.fresh('r');
-        this.ins(bits + ' = bitcast ' + val.reg + ' as u64');
-        const isSent = this.fresh('r');
-        this.ins(isSent + ' = eq ' + bits + ', ' + UNDEF_NUM_BITS);
-        const isNullSent = this.fresh('r');
-        this.ins(isNullSent + ' = eq ' + bits + ', ' + NULL_NUM_BITS);
-        this.ins('!' + bits);
-        const slot = this.fresh('s'); this.ins(slot + ' = stack_alloc 8');
-        const Lt = this.newLabel('TSDT'), Lf = this.newLabel('TSDF'), Le = this.newLabel('TSDE');
-        this.fn.br(isSent, Lt, Lf);
-        this.fn.block(Lt);
-        this.ins('!' + isNullSent);
-        this.ins('!' + val.reg);
-        const u = this.litStr('undefined');
-        this.ins('store ' + slot + '+0, ' + u.reg + ' as ptr'); this.ins('!' + u.reg);
-        this.fn.jmp(Le);
-        this.fn.block(Lf);
-        const Ln = this.newLabel('TSDN'), Lp = this.newLabel('TSDP');
-        this.fn.br(isNullSent, Ln, Lp);
-        this.fn.block(Ln);
-        this.ins('!' + val.reg);
-        const nn = this.litStr('null');
-        this.ins('store ' + slot + '+0, ' + nn.reg + ' as ptr'); this.ins('!' + nn.reg);
-        this.fn.jmp(Le);
-        this.fn.block(Lp);
-        const isn = this.fresh('r'); this.ins(isn + ' = call @__ts_is_nan(' + val.reg + ')');
-        const isnz = this.fresh('r'); this.ins(isnz + ' = ne ' + isn + ', 0'); this.ins('!' + isn);
-        const Lok = this.newLabel('TSDOK'), Lbad = this.newLabel('TSDBAD'), Lend = this.newLabel('TSDEND');
-        this.fn.br(isnz, Lbad, Lok);
-        this.fn.block(Lbad);
-        const inv = this.litStr('Invalid Date');
-        this.ins('store ' + slot + '+0, ' + inv.reg + ' as ptr'); this.ins('!' + inv.reg);
-        this.fn.jmp(Lend);
-        this.fn.block(Lok);
-        const ds = this.fresh('r');
-        this.ins(ds + ' = call @__ts_date_iso(' + val.reg + ')');
-        this.ins('store ' + slot + '+0, ' + ds + ' as ptr'); this.ins('!' + ds);
-        this.fn.jmp(Lend);
-        this.fn.block(Lend);
-        this.ins('!' + val.reg);
-        this.fn.jmp(Le);
-        this.fn.block(Le);
-        const out = this.fresh('r');
-        this.ins(out + ' = load ' + slot + '+0 as ptr');
-        return { reg: out, ty: STR };
-      }
+      case 'date': return dateDisplay(this, val, dateStringFormatter());
       case 'bool': {
         // (any-absent-residual) bool sentinel -1 stringifies as
         // undefined, not true.
@@ -11860,7 +11842,7 @@ export class Ctx {
         throw unsupported('TOSTRING', 'String() of ' + val.ty.k);
     }
   }
-  anyToStr(val) {
+  anyToStr(val, inspect = false) {
     const resSlot = this.fresh('s'); this.ins(resSlot + ' = stack_alloc 8');
     const tag = this.fresh('r');
     this.ins(tag + ' = load ' + val.reg + '+0 as i64');
@@ -11873,6 +11855,7 @@ export class Ctx {
       { tag: 0, ty: NUM }, { tag: 1, ty: STR }, { tag: 2, ty: BOOL },
       { tag: 3, ty: NULLT }, { tag: 4, ty: UNDEF }, { tag: 9, ty: { k: 'date' } },
     ];
+    if (val.displayLayout) cases.push({ tag: val.displayLayout.tag, ty: val.displayLayout.ty, display: true });
     const chkLabels = cases.map(() => this.newLabel('TSC'));
     const doLabels = cases.map(() => this.newLabel('TSDO'));
     for (let i = 0; i < cases.length; i++) {
@@ -11882,7 +11865,11 @@ export class Ctx {
       this.ins(eq + ' = eq ' + tag + ', ' + cs.tag);
       this.fn.br(eq, doLabels[i], i + 1 < cases.length ? chkLabels[i + 1] : Lfall);
       this.fn.block(doLabels[i]);
-      if (cs.ty.k === 'num' || cs.ty.k === 'date') {
+      if (cs.display) {
+        const pv = this.fresh('r'); this.ins(pv + ' = bitcast ' + pay + ' as ptr'); this.ins('!' + pay);
+        const sv = flatCompositeDisplay(this, { reg: pv, ty: cs.ty }, inspect);
+        this.ins('store ' + resSlot + '+0, ' + sv.reg + ' as ptr'); this.ins('!' + sv.reg);
+      } else if (cs.ty.k === 'num' || cs.ty.k === 'date') {
         const pv = this.fresh('r');
         this.ins(pv + ' = bitcast ' + pay + ' as f64');
         this.ins('!' + pay);
@@ -11908,6 +11895,19 @@ export class Ctx {
       this.fn.jmp(Lend);
     }
     this.fn.block(Lfall);
+    if (inspect) {
+      // A generic composite tag does not prove the layout. Do not print
+      // a misleading object placeholder or infer element types from bits.
+      const arr = this.fresh('r'), obj = this.fresh('r');
+      this.ins(arr + ' = eq ' + tag + ', 5'); this.ins(obj + ' = eq ' + tag + ', 6');
+      const composite = this.fresh('r'); this.ins(composite + ' = or ' + arr + ', ' + obj);
+      this.ins('!' + arr); this.ins('!' + obj);
+      const bad = this.newLabel('INSP_UNPROVEN'), other = this.newLabel('INSP_OTHER');
+      this.fn.br(composite, bad, other);
+      this.fn.block(bad);
+      this.ins('!' + tag); this.ins('!' + pay); this.ins('panic(77056)');
+      this.fn.block(other);
+    }
     this.ins('!' + pay);
     const fo = this.litStr('[object Object]');
     this.ins('store ' + resSlot + '+0, ' + fo.reg + ' as ptr');
@@ -12339,12 +12339,6 @@ export function ensureCtor(ci, typeEnv) {
   if (typeEnv && Object.keys(typeEnv).length) saName += '__' + G.instKey(Object.values(typeEnv).map(x => typeKey(x)).join(','));
   return ensureJob({ kind: 'ctor', saName, ci, fc: ci.fc, fnTy: fnT([], VOID), clsName: ci.name, typeEnv: typeEnv || {} });
 }
-G.instKey = function (s) {
-  let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-  return 'i' + (h >>> 0).toString(36);
-};
-G.rtVars = new Map(); // key -> {ty, initNode, fc, name, key}
-
 // ---------------- capture analysis ----------------
 export function analyzeCaptures(c, fnNode, bodyStmts) {
   // returns {captures: Map name->{ty, cell, symId}, usesThis: bool}
@@ -12505,6 +12499,7 @@ export function genExpr(c, e) {
       let v = genExpr(c, e.expression);
       if (target.k === 'any') return c.coerce(v, ANY);
       if (v.ty.k === 'any') return c.coerce(v, target); // the explicit unsafe gate (6-7)
+      if (isDateSlot(v.ty) || isDateSlot(target)) return c.coerce(v, target);
       // (xc-fix, DEF-TSA-ARRAY-AS-SILENT) A whole-array `as` across an
       // any/union/opt boundary is NOT a relabel: num[] stores raw f64
       // slots while any[]/union[] store 16-byte box pointers and opt[]
@@ -13086,10 +13081,10 @@ export function strictEq(c, l, r, negate) {
     // (ptr-slot) x === null tests the 1 sentinel of a ptr slot.
     if (!undefSide && nullSide) {
       const o2 = nullSide === l ? r : l;
-      // (repr-matrix, d31) ===null tests the null sentinel of ptr/str
-      // (1), bool (-2) and num/enum/date (NaN payload 2) slots alike.
+      // (repr-matrix) ===null tests the null sentinel of ptr/str (1),
+      // bool (-2) and num/enum (NaN payload 2) slots alike.
       if ((isPtrKind(o2.ty.k) || o2.ty.k === 'str' || o2.ty.k === 'bool' ||
-           o2.ty.k === 'num' || o2.ty.k === 'enum' || o2.ty.k === 'date') && o2.reg) {
+           o2.ty.k === 'num' || o2.ty.k === 'enum') && o2.reg) {
         const cond = absentCond(c, o2, 'null');
         if (l.reg) c.ins('!' + l.reg);
         if (r.reg) c.ins('!' + r.reg);
@@ -13153,12 +13148,10 @@ export function strictEq(c, l, r, negate) {
     c.ins('!' + l.reg); c.ins('!' + r.reg);
     return finish(out);
   }
-  if (l.ty.k === 'date' || r.ty.k === 'date') {
-    c.ins(out + ' = fcmp_eq ' + l.reg + ', ' + r.reg);
-    c.ins('!' + l.reg); c.ins('!' + r.reg);
-    return finish(out);
+  if ((l.ty.k === 'date') !== (r.ty.k === 'date')) {
+    throw unsupported('DATE_EQUALITY', 'comparing a Date handle with ' + (l.ty.k === 'date' ? r.ty.k : l.ty.k));
   }
-  // pointer-like and bool identity
+  // pointer-like (including Date) and bool identity
   c.ins(out + ' = eq ' + l.reg + ', ' + r.reg);
   c.ins('!' + l.reg); c.ins('!' + r.reg);
   return finish(out);
@@ -13487,6 +13480,15 @@ export function genBinary(c, e) {
     return { reg: res, ty: BOOL };
   }
   if (op === '==' || op === '!=') {
+    if (isDateSlot(l.ty) && isDateSlot(r.ty)) {
+      return dateLooseEq(c, l, r, op === '!=');
+    }
+    if (isDateSlot(l.ty) || isDateSlot(r.ty)) {
+      const other = isDateSlot(l.ty) ? r.ty : l.ty;
+      if (other.k !== 'null' && other.k !== 'undef') {
+        throw unsupported('DATE_EQUALITY', 'Date loose equality with ' + other.k + ' is not supported');
+      }
+    }
     const lNullish = l.ty.k === 'null' || l.ty.k === 'undef' || l.ty.k === 'opt';
     const rNullish = r.ty.k === 'null' || r.ty.k === 'undef' || r.ty.k === 'opt';
     if (lNullish || rNullish) {
@@ -13666,7 +13668,7 @@ export function binaryOp(c, op, l, r) {
     c.fn.br(isSent, Lc, Lk);
     c.fn.block(Lc);
     c.ins('!' + out);
-    const cb = c.fresh('r'); c.ins(cb + ' = 9221120237041090560');
+    const cb = c.fresh('r'); c.ins(cb + ' = ' + PRESENT_NAN_BITS);
     const cv = c.fresh('r'); c.ins(cv + ' = bitcast ' + cb + ' as f64'); c.ins('!' + cb);
     c.ins('store ' + slot + '+0, ' + cv + ' as f64'); c.ins('!' + cv);
     c.fn.jmp(Lm);
@@ -13729,11 +13731,11 @@ export function genLogical(c, e) {
       return { reg: out, ty: resTy };
     }
     if (l.ty.k === 'str' || isPtrKind(l.ty.k) || l.ty.k === 'num' ||
-        l.ty.k === 'enum' || l.ty.k === 'bool' || l.ty.k === 'date') {
+        l.ty.k === 'enum' || l.ty.k === 'bool') {
       // (string-slot) absent string slot (0 sentinel) is undefined:
       // ?? falls through to the right operand.
       // (ptr-slot) both ptr sentinels (0 undefined / 1 null) fall through.
-      // (repr-matrix) num/bool/date slots likewise: absent sentinel (NaN
+      // (repr-matrix) num/bool slots likewise: absent sentinel (NaN
       // payload 1/2, -1/-2) falls through; present 0/false stays.
       const resTy = mergeTypes(l.ty.k === 'str' ? STR : l.ty, typeOfExpr(c, e.right));
       const slot = c.fresh('s'); c.ins(slot + ' = stack_alloc 8');
@@ -13875,6 +13877,9 @@ export function truthyTagged(c, v) {
     } else if (ok === 'str') {
       const p = c.fresh('r'); c.ins(p + ' = bitcast ' + pay + ' as ptr');
       t = c.truthy({ reg: p, ty: STR });
+    } else if (ok === 'date') {
+      const p = c.fresh('r'); c.ins(p + ' = bitcast ' + pay + ' as ptr');
+      t = c.truthy({ reg: p, ty: { k: 'date' } });
     } else if (ok === 'bool') {
       t = c.fresh('r'); c.ins(t + ' = ne ' + pay + ', 0');
     } else if (o.k === 'null' || o.k === 'undef') {
@@ -13906,7 +13911,7 @@ export function truthyTagged(c, v) {
   return c1;
 }
 
-export function unionToStr(c, v) {
+export function unionToStr(c, v, inspectDate = false) {
   const resSlot = c.fresh('s'); c.ins(resSlot + ' = stack_alloc 8');
   const tag = c.fresh('r'); c.ins(tag + ' = load ' + v.reg + '+0 as i64');
   const pay = c.fresh('r'); c.ins(pay + ' = load ' + v.reg + '+8 as i64');
@@ -13920,11 +13925,13 @@ export function unionToStr(c, v) {
     c.fn.block(Lcase);
     let pv = null;
     const ok = o.k === 'lit' ? o.base.k : o.k;
-    if (ok === 'num' || ok === 'enum' || ok === 'date') { pv = c.fresh('r'); c.ins(pv + ' = bitcast ' + pay + ' as f64'); }
+    if (ok === 'num' || ok === 'enum') { pv = c.fresh('r'); c.ins(pv + ' = bitcast ' + pay + ' as f64'); }
     else if (ok === 'bool') { pv = pay; }
     else if (ok === 'null' || ok === 'undef') { pv = null; }
     else { pv = c.fresh('r'); c.ins(pv + ' = bitcast ' + pay + ' as ptr'); }
-    const sv = c.toStr({ reg: pv, ty: o });
+    const sv = inspectDate && ok === 'date'
+      ? dateDisplay(c, { reg: pv, ty: o })
+      : c.toStr({ reg: pv, ty: o });
     c.ins('store ' + resSlot + '+0, ' + sv.reg + ' as ptr'); c.ins('!' + sv.reg);
     c.fn.jmp(Lend);
     c.fn.block(Lnext);
@@ -14623,10 +14630,9 @@ export function arrIndexRead(c, base, bt, idx) {
       // (typed-oob-write, JEV sentinel_present 0.97/0.97) Holes left by
       // a grow write are in-bounds but hold the undef sentinel; present
       // is sentinel comparison, not constant 1 (explicit canonical NaN /
-      // false stay present; date holes hold the UNDEF NaN sentinel like
-      // num (d31), so present is the same bits test).
+      // false stay present; Date holes are the zero pointer).
       const effK = elem.k === 'lit' && elem.base ? elem.base.k : elem.k;
-      if (effK === 'num' || effK === 'enum' || effK === 'date') {
+      if (effK === 'num' || effK === 'enum') {
         const bits = c.fresh('r');
         c.ins(bits + ' = bitcast ' + v + ' as u64');
         const pr = c.fresh('r');
@@ -15898,6 +15904,107 @@ export function buildArray(c, elems, elemTy) {
   });
   return arr;
 }
+// A display layout is compiler evidence, not data recovered from an
+// erased box. Its tag/payload words and non-display consumers are unchanged.
+function compositeDisplayLayout(v) {
+  if (v.ty.k === 'arr') return { tag: 5, ty: v.ty };
+  if (v.ty.k === 'obj' && v.plainRecord) return { tag: 6, ty: v.ty };
+  return undefined;
+}
+
+function flatAtomKind(t) {
+  const k = scalarKind(t);
+  return k === 'num' || k === 'bool' ? k : null;
+}
+
+function flatAtomText(c, value, kind, inspect) {
+  G.flatDisplayEnabled = true;
+  const str = c.fresh('r');
+  c.ins(str + ' = call @__ts_flat_' + kind + '_text(' + value + ', ' + (inspect ? 1 : 0) + ')');
+  c.ins('!' + value);
+  return str;
+}
+
+function concatDisplay(c, left, right) {
+  const out = c.fresh('r');
+  c.ins(out + ' = call @__ts_str_concat(' + left + ', ' + right + ')');
+  c.ins('!' + left); c.ins('!' + right);
+  return out;
+}
+
+function flatCompositeDisplay(c, v, inspect) {
+  if (v.ty.k === 'obj') {
+    const fields = v.ty.fields;
+    // A direct plain-record literal has known property insertion order.
+    // Bound the default Node one-line format rather than guessing how it
+    // wraps, quotes keys or invokes conversion hooks.
+    if (fields.length > 2 || fields.some(f => fieldIsOpt(f) || !flatAtomKind(f.ty) ||
+        !/^[a-zA-Z_$][a-zA-Z0-9_$]{0,9}$/.test(f.name || '') ||
+        ['toString', 'valueOf', '__proto__'].includes(f.name))) {
+      throw unsupported(inspect ? 'INSPECT_RECORD' : 'STRING_RECORD', 'requires a short flat plain record literal');
+    }
+    if (!inspect || !fields.length) {
+      c.dropV(v);
+      return c.litStr(inspect ? '{}' : '[object Object]');
+    }
+    let acc = c.litStr('{ ').reg;
+    fields.forEach((f, i) => {
+      const n = c.fresh('r');
+      c.ins(n + ' = load ' + v.reg + '+' + fieldOffset(fields, i) + ' as ' + saTy(f.ty));
+      acc = concatDisplay(c, acc, c.litStr((i ? ', ' : '') + f.name + ': ').reg);
+      acc = concatDisplay(c, acc, flatAtomText(c, n, flatAtomKind(f.ty), true));
+    });
+    c.dropV(v);
+    return { reg: concatDisplay(c, acc, c.litStr(' }').reg), ty: STR };
+  }
+
+  const kind = flatAtomKind(v.ty.elem);
+  if (!kind) throw unsupported(inspect ? 'INSPECT_ARRAY' : 'STRING_ARRAY', 'requires a flat numeric or boolean array');
+  const slot = c.fresh('s'); c.ins(slot + ' = stack_alloc 8');
+  const len = c.fresh('r'); c.ins(len + ' = load ' + v.reg + '+0 as u64');
+  const cap = c.fresh('r'); c.ins(cap + ' = load ' + v.reg + '+8 as u64');
+  const fits = c.fresh('r'); c.ins(fits + ' = ule ' + len + ', ' + cap); c.ins('!' + cap);
+  const short = c.fresh('r'); c.ins(short + ' = ule ' + len + ', 4');
+  const valid = c.fresh('r'); c.ins(valid + ' = and ' + fits + ', ' + short); c.ins('!' + fits); c.ins('!' + short);
+  const Lcheck = c.newLabel('DISP_CHECK'), Lbad = c.newLabel('DISP_BAD');
+  c.fn.br(valid, Lcheck, Lbad);
+  c.fn.block(Lbad); c.ins('!' + len); c.dropV(v); c.ins('panic(77056)');
+  c.fn.block(Lcheck);
+  const empty = c.fresh('r'); c.ins(empty + ' = eq ' + len + ', 0');
+  const Lz = c.newLabel('DISP_EMPTY'), Lnz = c.newLabel('DISP_ITEMS'), Lend = c.newLabel('DISP_END');
+  c.fn.br(empty, Lz, Lnz);
+  const save = (s) => { c.ins('store ' + slot + '+0, ' + s + ' as ptr'); c.ins('!' + s); };
+  c.fn.block(Lz); c.ins('!' + len); c.dropV(v);
+  save(c.litStr(inspect ? '[]' : '').reg); c.fn.jmp(Lend);
+  c.fn.block(Lnz);
+  save(c.litStr(inspect ? '[ ' : '').reg);
+  const item = (i) => {
+    const reg = c.fresh('r');
+    c.ins(reg + ' = load ' + v.reg + '+' + (16 + i * 8) + ' as ' + (kind === 'num' ? 'f64' : 'i64'));
+    const prefix = c.fresh('r'); c.ins(prefix + ' = load ' + slot + '+0 as ptr');
+    const withSep = i ? concatDisplay(c, prefix, c.litStr(inspect ? ', ' : ',').reg) : prefix;
+    save(concatDisplay(c, withSep, flatAtomText(c, reg, kind, inspect)));
+  };
+  item(0);
+  for (let i = 1; i < 4; i++) {
+    const has = c.fresh('r'); c.ins(has + ' = ugt ' + len + ', ' + i);
+    const next = c.newLabel('DISP_ITEM'), skip = c.newLabel('DISP_SKIP'), after = c.newLabel('DISP_AFTER');
+    c.fn.br(has, next, skip);
+    c.fn.block(next); item(i); c.fn.jmp(after);
+    c.fn.block(skip); c.fn.jmp(after);
+    c.fn.block(after);
+  }
+  c.ins('!' + len); c.dropV(v);
+  if (inspect) {
+    const prefix = c.fresh('r'); c.ins(prefix + ' = load ' + slot + '+0 as ptr');
+    save(concatDisplay(c, prefix, c.litStr(' ]').reg));
+  }
+  c.fn.jmp(Lend);
+  c.fn.block(Lend);
+  const out = c.fresh('r'); c.ins(out + ' = load ' + slot + '+0 as ptr');
+  return { reg: out, ty: STR };
+}
+
 export function printValue(c, v, err) {
   // (P2-5 remediation, M5) A value whose type came from tsrs `unknown`
   // (mapper flag `unknown`, e.g. `m.get("a")` on an uninstantiated
@@ -15988,45 +16095,8 @@ export function printValue(c, v, err) {
     case 'null': if (v.reg) c.ins('!' + v.reg); c.ins('call ' + P + 'const(&TSC_NULL_S, 4)'); return;
     case 'undef': if (v.reg) c.ins('!' + v.reg); c.ins('call ' + P + 'const(&TSC_UNDEF_S, 9)'); return;
     case 'date': {
-      // (d31) sentinel NaN bits print as undefined/null, like num;
-      // any other NaN is an invalid date, otherwise the ISO string.
-      const bits = c.fresh('r'); c.ins(bits + ' = bitcast ' + v.reg + ' as u64');
-      const isSent = c.fresh('r'); c.ins(isSent + ' = eq ' + bits + ', ' + UNDEF_NUM_BITS);
-      const isNullSent = c.fresh('r'); c.ins(isNullSent + ' = eq ' + bits + ', ' + NULL_NUM_BITS);
-      c.ins('!' + bits);
-      const Lt = c.newLabel('PVDT'), Lf = c.newLabel('PVDF'), Le = c.newLabel('PVDE');
-      c.fn.br(isSent, Lt, Lf);
-      c.fn.block(Lt);
-      c.ins('!' + isNullSent);
-      c.ins('!' + v.reg);
-      c.ins('call ' + P + 'const(&TSC_UNDEF_S, 9)');
-      c.fn.jmp(Le);
-      c.fn.block(Lf);
-      const Ln = c.newLabel('PVDN'), Lp = c.newLabel('PVDP');
-      c.fn.br(isNullSent, Ln, Lp);
-      c.fn.block(Ln);
-      c.ins('!' + v.reg);
-      c.ins('call ' + P + 'const(&TSC_NULL_S, 4)');
-      c.fn.jmp(Le);
-      c.fn.block(Lp);
-      const isn = c.fresh('r'); c.ins(isn + ' = call @__ts_is_nan(' + v.reg + ')');
-      const isnz = c.fresh('r'); c.ins(isnz + ' = ne ' + isn + ', 0'); c.ins('!' + isn);
-      const Lok = c.newLabel('PVDOK'), Lbad = c.newLabel('PVDBAD'), Lend = c.newLabel('PVDEND');
-      c.fn.br(isnz, Lbad, Lok);
-      c.fn.block(Lbad);
-      const inv = strConst(Buffer.from('Invalid Date'));
-      c.ins('call ' + P + 'const(&' + inv + ', 12)');
-      c.fn.jmp(Lend);
-      c.fn.block(Lok);
-      const s = c.fresh('r');
-      c.ins(s + ' = call @__ts_date_iso(' + v.reg + ')');
-      c.ins('call ' + P + 'str(' + s + ')');
-      c.ins('!' + s);
-      c.fn.jmp(Lend);
-      c.fn.block(Lend);
-      c.ins('!' + v.reg);
-      c.fn.jmp(Le);
-      c.fn.block(Le);
+      const text = dateDisplay(c, v);
+      c.ins('call ' + P + 'str(' + text.reg + ')'); c.ins('!' + text.reg);
       return;
     }
     case 'opt': {
@@ -16053,7 +16123,9 @@ export function printValue(c, v, err) {
       return;
     }
     case 'any': case 'union': {
-      const s = c.toStr(v);
+      // Node's console displays a Date as ISO, including when a Date
+      // is carried in a union. String(date) uses the separate UTC policy.
+      const s = v.ty.k === 'union' ? unionToStr(c, v, true) : c.anyToStr(v, true);
       c.ins('call ' + P + 'str(' + s.reg + ')');
       c.ins('!' + s.reg);
       return;
@@ -16848,21 +16920,33 @@ export function genMemberCall(c, e) {
       throw unsupported('OBJ_METHOD', mn);
     }
     case 'date': {
+      if (mn === 'toString') {
+        const format = dateStringFormatter();
+        // Ordinary method calls require an actual receiver. String(value)
+        // uses dateDisplay directly and can stringify a nullish value.
+        const ms = dateMillis(c, base.reg); c.ins('!' + ms);
+        return dateDisplay(c, base, format);
+      }
       if (mn === 'toISOString') {
-        const isn = c.fresh('r'); c.ins(isn + ' = call @__ts_is_nan(' + base.reg + ')');
+        const ms = dateMillis(c, base.reg);
+        c.dropV(base);
+        const isn = c.fresh('r'); c.ins(isn + ' = call @__ts_is_nan(' + ms + ')');
         const isnz = c.fresh('r'); c.ins(isnz + ' = ne ' + isn + ', 0'); c.ins('!' + isn);
         const Lbad = c.newLabel('DIB'), Lok = c.newLabel('DIO');
         c.fn.br(isnz, Lbad, Lok);
         c.fn.block(Lbad);
-        c.dropV(base);
+        c.ins('!' + ms);
         c.ins('panic(77052)');
         c.fn.block(Lok);
-        const r = c.fresh('r');
-        c.ins(r + ' = call @__ts_date_iso(' + base.reg + ')');
-        c.dropV(base);
+        const r = c.fresh('r'); c.ins(r + ' = call @__ts_date_iso(' + ms + ')');
+        c.ins('!' + ms);
         return { reg: r, ty: STR };
       }
-      if (mn === 'getTime' || mn === 'valueOf') return { reg: base.reg, ty: NUM };
+      if (mn === 'getTime' || mn === 'valueOf') {
+        const ms = dateMillis(c, base.reg);
+        c.dropV(base);
+        return { reg: ms, ty: NUM };
+      }
       const GETTER_OFF = {
         getFullYear: 8, getUTCFullYear: 8, getMonth: 16, getUTCMonth: 16,
         getDate: 24, getUTCDate: 24, getDay: 32, getUTCDay: 32,
@@ -16870,7 +16954,9 @@ export function genMemberCall(c, e) {
         getSeconds: 56, getUTCSeconds: 56, getMilliseconds: 64, getUTCMilliseconds: 64,
       };
       if (mn && Object.prototype.hasOwnProperty.call(GETTER_OFF, mn)) {
-        const r = dateField(c, base.reg, GETTER_OFF[mn]);
+        const ms = dateMillis(c, base.reg);
+        const r = dateField(c, ms, GETTER_OFF[mn]);
+        c.ins('!' + ms);
         c.dropV(base);
         return { reg: r, ty: NUM };
       }
@@ -17214,9 +17300,7 @@ export function mathCall(c, mn, argNodes) {
   }
 }
 export function nanReg(c) {
-  const r = c.fresh('r');
-  c.ins(r + ' = bitcast 9221120237041090561 as f64');
-  return r;
+  return c.constF64(NaN);
 }
 // Strict ToNumber subset for isNaN/isFinite/%d/setTime: num direct, string
 // via @__ts_to_number (full-string parse), bool -> 0/1, null -> 0,
@@ -17234,7 +17318,11 @@ export function toNumberVal(c, v) {
     }
     case 'null': if (v.reg) c.ins('!' + v.reg); return { reg: c.constF64(0), ty: NUM };
     case 'undef': if (v.reg) c.ins('!' + v.reg); return { reg: nanReg(c), ty: NUM };
-    case 'date': return { reg: v.reg, ty: NUM };
+    case 'date': {
+      const ms = dateMillis(c, v.reg);
+      c.dropV(v);
+      return { reg: ms, ty: NUM };
+    }
     case 'lit': return toNumberVal(c, { reg: v.reg, ty: v.ty.base, present: v.present });
     default: throw unsupported('TONUMBER', 'ToNumber(' + v.ty.k + ')');
   }
@@ -17258,6 +17346,76 @@ export function globalParseCall(c, name, argNodes) {
   c.ins('!' + radixReg);
   return { reg: r, ty: NUM };
 }
+// Date values are identity handles, not scalar timestamps. A copy of the
+// register/slot aliases the cell. Only a new Date allocates a fresh cell.
+function dateMillis(c, handle) {
+  const ms = c.fresh('r'); c.ins(ms + ' = call @__ts_date_read_ms(' + handle + ')');
+  return ms;
+}
+function dateClip(c, ms) {
+  const clipped = c.fresh('r'); c.ins(clipped + ' = call @__ts_date_clip(' + ms + ')'); c.ins('!' + ms);
+  return clipped;
+}
+function dateObject(c, ms) {
+  const clipped = dateClip(c, ms);
+  const handle = c.fresh('r'); c.ins(handle + ' = alloc 8');
+  c.ins('store ' + handle + '+0, ' + clipped + ' as f64'); c.ins('!' + clipped);
+  return { reg: handle, ty: { k: 'date' } };
+}
+
+function dateStringFormatter() {
+  if (!DATE_STRING_UTC) {
+    throw unsupported('DATE_LOCAL_TIME', 'Date string conversion requires explicit TSSLA_DATE_TZ=UTC; use toISOString() for an ISO timestamp');
+  }
+  return '@__ts_date_utc_string';
+}
+
+function dateLooseEq(c, l, r, negate) {
+  const target = { k: 'date' };
+  l = c.coerce(l, target); r = c.coerce(r, target);
+  const same = c.fresh('r'); c.ins(same + ' = eq ' + l.reg + ', ' + r.reg);
+  // Two different absence sentinels are loosely equal, while two present
+  // Date objects must have the same identity (no timestamp comparison).
+  const ln = isNullishVal(c, l), rn = isNullishVal(c, r);
+  const nullish = c.fresh('r'); c.ins(nullish + ' = and ' + ln + ', ' + rn);
+  c.ins('!' + ln); c.ins('!' + rn);
+  const sameWord = c.fresh('r'); c.ins(sameWord + ' = zext ' + same + ' as i64'); c.ins('!' + same);
+  const equal = c.fresh('r'); c.ins(equal + ' = or ' + sameWord + ', ' + nullish);
+  c.ins('!' + sameWord); c.ins('!' + nullish);
+  if (!negate) return { reg: equal, ty: BOOL };
+  const differs = c.fresh('r'); c.ins(differs + ' = eq ' + equal + ', 0'); c.ins('!' + equal);
+  return { reg: differs, ty: BOOL };
+}
+
+function dateDisplay(c, value, formatter = '@__ts_date_iso') {
+  const slot = c.fresh('s'); c.ins(slot + ' = stack_alloc 8');
+  const done = c.newLabel('DDE');
+  const store = (reg) => { c.ins('store ' + slot + '+0, ' + reg + ' as ptr'); c.ins('!' + reg); c.fn.jmp(done); };
+  for (const kind of ['undefined', 'null']) {
+    const yes = c.newLabel('DD_ABSENT'), no = c.newLabel('DD_CHECK');
+    c.fn.br(absentCond(c, value, kind), yes, no);
+    c.fn.block(yes);
+    c.dropV(value);
+    store(c.litStr(kind).reg);
+    c.fn.block(no);
+  }
+  const ms = dateMillis(c, value.reg);
+  c.dropV(value);
+  const isn = c.fresh('r'); c.ins(isn + ' = call @__ts_is_nan(' + ms + ')');
+  const bad = c.fresh('r'); c.ins(bad + ' = ne ' + isn + ', 0'); c.ins('!' + isn);
+  const invalid = c.newLabel('DD_INVALID'), valid = c.newLabel('DD_VALID');
+  c.fn.br(bad, invalid, valid);
+  c.fn.block(invalid);
+  c.ins('!' + ms);
+  store(c.litStr('Invalid Date').reg);
+  c.fn.block(valid);
+  const text = c.fresh('r'); c.ins(text + ' = call ' + formatter + '(' + ms + ')'); c.ins('!' + ms);
+  store(text);
+  c.fn.block(done);
+  const out = c.fresh('r'); c.ins(out + ' = load ' + slot + '+0 as ptr');
+  return { reg: out, ty: STR };
+}
+
 // @__ts_date_compose over numeric args; missing trailing components take
 // JS defaults (month 0, day 1, time 0). adj: 1 for ctor/UTC (0-99 -> 19xx),
 // 0 for setters. Returns the f64 ms register.
@@ -17328,36 +17486,25 @@ export const DATE_SETTER_FIELDS = {
 };
 export function dateSetter(c, e) {
   const mn = memberName(e.callee);
-  const obj = e.callee.object;
-  let target = null;
-  if (obj.type === 'Identifier' || obj.type === 'MemberExpression') {
-    try { const t = resolveTarget(c, obj); if (t.ty.k === 'date') target = t; } catch (err) { target = null; }
-  }
-  let cur;
-  if (target) cur = target.read();
-  else {
-    cur = genExpr(c, obj);
-    if (cur.ty.k !== 'date') throw unsupported('DATE_METHOD', mn + ' on ' + cur.ty.k);
-  }
-  const finish = (retReg) => {
-    if (target && target.baseReg) c.ins('!' + target.baseReg);
-    return { reg: retReg, ty: NUM };
-  };
+  const cur = genExpr(c, e.callee.object);
+  if (cur.ty.k !== 'date') throw unsupported('DATE_METHOD', mn + ' on ' + cur.ty.k);
   if (mn === 'setTime') {
-    c.dropV(cur);
     const nv = e.arguments.length ? toNumberVal(c, genExpr(c, e.arguments[0])) : { reg: nanReg(c), ty: NUM };
-    const ret = c.fresh('r'); c.ins(ret + ' = fmul ' + nv.reg + ', 1.0');
-    if (target) target.write({ reg: nv.reg, ty: { k: 'date' } });
-    else c.ins('!' + nv.reg);
-    return finish(ret);
+    // Validate the receiver before writing through the shared handle.
+    const previous = dateMillis(c, cur.reg); c.ins('!' + previous);
+    const clipped = dateClip(c, nv.reg);
+    c.ins('store ' + cur.reg + '+0, ' + clipped + ' as f64');
+    c.dropV(cur);
+    return { reg: clipped, ty: NUM };
   }
+  const ms = dateMillis(c, cur.reg);
   const resSlot = c.fresh('s'); c.ins(resSlot + ' = stack_alloc 8');
-  const isn = c.fresh('r'); c.ins(isn + ' = call @__ts_is_nan(' + cur.reg + ')');
+  const isn = c.fresh('r'); c.ins(isn + ' = call @__ts_is_nan(' + ms + ')');
   const isnz = c.fresh('r'); c.ins(isnz + ' = ne ' + isn + ', 0'); c.ins('!' + isn);
   const Lnan = c.newLabel('DSN'), Lok = c.newLabel('DSO'), Lend = c.newLabel('DSE');
   c.fn.br(isnz, Lnan, Lok);
   c.fn.block(Lnan);
-  c.ins('!' + cur.reg);
+  c.ins('!' + ms);
   if ((mn === 'setFullYear' || mn === 'setUTCFullYear') && e.arguments.length >= 1) {
     // V8/spec quirk: setFullYear on an invalid date revives it, taking the
     // unset fields from the epoch (month 0, day 1, time 00:00:00.000)
@@ -17369,18 +17516,14 @@ export function dateSetter(c, e) {
     c.ins(rms + ' = call @__ts_date_compose(' + yv + ', ' + mov + ', ' + dv + ', ' + z1 + ', ' + z2 + ', ' + z3 + ', ' + z4 + ', 0)');
     [yv, mov, dv, z1, z2, z3, z4].forEach(r => c.ins('!' + r));
     c.ins('store ' + resSlot + '+0, ' + rms + ' as f64'); c.ins('!' + rms);
-    if (target) {
-      const wb = c.fresh('r'); c.ins(wb + ' = load ' + resSlot + '+0 as f64');
-      target.write({ reg: wb, ty: { k: 'date' } });
-    }
   } else {
     const nv0 = nanReg(c); c.ins('store ' + resSlot + '+0, ' + nv0 + ' as f64'); c.ins('!' + nv0);
   }
   c.fn.jmp(Lend);
   c.fn.block(Lok);
   const buf = c.fresh('r'); c.ins(buf + ' = alloc 72');
-  c.ins('call @__ts_date_break(' + cur.reg + ', ' + buf + ')');
-  c.ins('!' + cur.reg);
+  c.ins('call @__ts_date_break(' + ms + ', ' + buf + ')');
+  c.ins('!' + ms);
   const F = {};
   [['year', 8], ['month0', 16], ['mday', 24], ['hh', 40], ['mm', 48], ['ss', 56], ['ms', 64]].forEach(([nm, off]) => {
     const r = c.fresh('r'); c.ins(r + ' = load ' + buf + '+' + off + ' as i64'); F[nm] = r;
@@ -17398,14 +17541,13 @@ export function dateSetter(c, e) {
   c.ins(nms + ' = call @__ts_date_compose(' + F.year + ', ' + F.month0 + ', ' + F.mday + ', ' + F.hh + ', ' + F.mm + ', ' + F.ss + ', ' + F.ms + ', 0)');
   Object.values(F).forEach(r => c.ins('!' + r));
   c.ins('store ' + resSlot + '+0, ' + nms + ' as f64'); c.ins('!' + nms);
-  if (target) {
-    const wb = c.fresh('r'); c.ins(wb + ' = load ' + resSlot + '+0 as f64');
-    target.write({ reg: wb, ty: { k: 'date' } });
-  }
   c.fn.jmp(Lend);
   c.fn.block(Lend);
   const out = c.fresh('r'); c.ins(out + ' = load ' + resSlot + '+0 as f64');
-  return finish(out);
+  const clipped = dateClip(c, out);
+  c.ins('store ' + cur.reg + '+0, ' + clipped + ' as f64');
+  c.dropV(cur);
+  return { reg: clipped, ty: NUM };
 }
 export function printConstE(c, err, text) {
   const slot = strConst(Buffer.from(text));
@@ -17444,7 +17586,9 @@ export function consoleFormat(c, fmt, restArgs, err) {
     flushLit();
     const argNode = restArgs[ai++];
     if (spec === 's') {
-      const sv = c.toStr(genExpr(c, argNode));
+      const arg = genExpr(c, argNode);
+      // Node's %s renderer inspects composite boxes, unlike String(box).
+      const sv = arg.ty.k === 'any' && arg.displayLayout ? c.anyToStr(arg, true) : c.toStr(arg);
       c.ins('call @__ts_' + (err ? 'eprint' : 'print') + '_str(' + sv.reg + ')');
       c.ins('!' + sv.reg);
     } else if (spec === 'd') {
@@ -20058,13 +20202,30 @@ export function jsonStrValue(c, v, st, ctx, d) {
       return { reg: r, ty: STR };
     }
     case 'date': {
+      const ms = dateMillis(c, v.reg);
+      c.dropV(v);
+      const slot = c.fresh('s'); c.ins(slot + ' = stack_alloc 8');
+      const isn = c.fresh('r'); c.ins(isn + ' = call @__ts_is_nan(' + ms + ')');
+      const bad = c.fresh('r'); c.ins(bad + ' = ne ' + isn + ', 0'); c.ins('!' + isn);
+      const invalid = c.newLabel('JD_INVALID'), valid = c.newLabel('JD_VALID'), end = c.newLabel('JD_END');
+      c.fn.br(bad, invalid, valid);
+      c.fn.block(invalid);
+      c.ins('!' + ms);
+      const nil = c.litStr('null');
+      c.ins('store ' + slot + '+0, ' + nil.reg + ' as ptr'); c.ins('!' + nil.reg);
+      c.fn.jmp(end);
+      c.fn.block(valid);
       const iso = c.fresh('r');
-      c.ins(iso + ' = call @__ts_date_iso(' + v.reg + ')');
-      c.ins('!' + v.reg);
+      c.ins(iso + ' = call @__ts_date_iso(' + ms + ')');
+      c.ins('!' + ms);
       const r = c.fresh('r');
       c.ins(r + ' = call @__ts_json_quote(' + iso + ')');
       c.ins('!' + iso);
-      return { reg: r, ty: STR };
+      c.ins('store ' + slot + '+0, ' + r + ' as ptr'); c.ins('!' + r);
+      c.fn.jmp(end);
+      c.fn.block(end);
+      const out = c.fresh('r'); c.ins(out + ' = load ' + slot + '+0 as ptr');
+      return { reg: out, ty: STR };
     }
     case 'lit':
       return jsonStrValue(c, { reg: v.reg, ty: ty.base, present: v.present }, st, ctx, d);
@@ -20338,22 +20499,26 @@ export function genNew(c, e) {
       if (!e.arguments.length) {
         // host-supplied clock (012 ambient pattern), see dateStaticCall
         const r = c.fresh('r'); c.ins(r + ' = call @__ts_date_now()');
-        return { reg: r, ty: { k: 'date' } };
+        return dateObject(c, r);
       }
       if (e.arguments.length === 1) {
         const v = genExpr(c, e.arguments[0]);
-        if (v.ty.k === 'num' || v.ty.k === 'enum') return { reg: v.reg, ty: { k: 'date' } };
-        if (v.ty.k === 'date') return { reg: v.reg, ty: { k: 'date' } };
+        if (v.ty.k === 'num' || v.ty.k === 'enum') return dateObject(c, v.reg);
+        if (v.ty.k === 'date') {
+          const ms = dateMillis(c, v.reg);
+          c.dropV(v);
+          return dateObject(c, ms);
+        }
         if (v.ty.k === 'str') {
           const r = c.fresh('r');
           c.ins(r + ' = call @__ts_date_parse(' + v.reg + ')');
           c.ins('!' + v.reg);
-          return { reg: r, ty: { k: 'date' } };
+          return dateObject(c, r);
         }
         throw unsupported('DATE_ARG', 'new Date(' + v.ty.k + ')');
       }
       // multi-arg: UTC compose (JS local-time semantics diverge, DIV-D3)
-      return { reg: dateCompose(c, e.arguments, 1), ty: { k: 'date' } };
+      return dateObject(c, dateCompose(c, e.arguments, 1));
     }
     if (name === 'Array') return genArrayCtorCall(c, e);
     if (name === 'Set') {
@@ -20414,7 +20579,6 @@ export function substFnTy(ft, tenv) {
   if (!tenv || !Object.keys(tenv).length) return ft;
   return fnT(ft.params.map(p => ({ ...p, ty: substType(p.ty, tenv) })), substType(ft.ret, tenv));
 }
-G.classInsts = new Map(); // instKey -> {ci, tenv}
 export function genObjectLiteral(c, e, hintObjTy) {
   let shape = literalShape(c, e);
   if (hintObjTy && hintObjTy.k === 'obj' && hintObjTy.fields.length === shape.fields.length) {
@@ -20497,7 +20661,10 @@ export function genObjectLiteral(c, e, hintObjTy) {
       if (v.present) c.ins('!' + v.present);
     }
   }
-  return { reg: obj, ty: shape };
+  const plainRecord = !hintObjTy && e.properties.length === shape.fields.length &&
+    e.properties.every((p, i) => p.type === 'Property' && !p.computed && p.kind === 'init' && !p.method &&
+      (p.key.name ?? p.key.value) === shape.fields[i].name);
+  return { reg: obj, ty: shape, plainRecord };
 }
 export function spreadInto(c, arrSlot, srcVal, elemTy) {
   // append every element of srcVal (arr/tup/str) into the array in arrSlot
@@ -20628,6 +20795,133 @@ export function genArrayLiteral(c, e, hintTy) {
   return { reg: arr, ty: arrT(elemTy), litElemTys };
 }
 
+const FLAT_DISPLAY_PRELUDE = `
+@const TSA_FLAT_MINUS_ZERO = utf8:"-0"
+
+@__ts_flat_num_text(v: f64, inspect: i64) -> ptr:
+L_ENTRY:
+    bits = bitcast v as u64
+    undef = eq bits, ${UNDEF_NUM_BITS}
+    nil = eq bits, ${NULL_NUM_BITS}
+    absent = or undef, nil
+    !undef
+    !nil
+    br absent -> L_ABSENT, L_VALUE
+L_ABSENT:
+    !absent
+    !bits
+    !v
+    inspect_a = ne inspect, 0
+    !inspect
+    br inspect_a -> L_MISSING, L_BLANK
+L_MISSING:
+    !inspect_a
+    panic(77056)
+L_BLANK:
+    !inspect_a
+    blank = call @__ts_str_const(&TSC_ZERO_S, 0)
+    return blank
+L_VALUE:
+    !absent
+    negz = eq bits, 9223372036854775808
+    want = ne inspect, 0
+    !inspect
+    rendernegz = and negz, want
+    !negz
+    !want
+    br rendernegz -> L_NEGZERO, L_CHECK_EXP
+L_NEGZERO:
+    !rendernegz
+    !bits
+    !v
+    minus = call @__ts_str_const(&TSA_FLAT_MINUS_ZERO, 2)
+    return minus
+L_CHECK_EXP:
+    !rendernegz
+    exp0 = lshr bits, 52
+    !bits
+    exp = and exp0, 2047
+    !exp0
+    special = eq exp, 2047
+    !exp
+    br special -> L_SPECIAL, L_FINITE
+L_SPECIAL:
+    !special
+    s = call @__ts_num_str(v)
+    !v
+    return s
+L_FINITE:
+    !special
+    lo = fcmp_ge v, -9007199254740991.0
+    hi = fcmp_le v, 9007199254740991.0
+    safe = and lo, hi
+    !lo
+    !hi
+    br safe -> L_INTEGER, L_RANGE
+L_RANGE:
+    !safe
+    !v
+    panic(77056)
+L_INTEGER:
+    !safe
+    iv = fptosi v as i64
+    fv = sitofp iv as f64
+    exact = fcmp_eq fv, v
+    !fv
+    !v
+    br exact -> L_RENDER, L_FRACTION
+L_FRACTION:
+    !exact
+    !iv
+    panic(77056)
+L_RENDER:
+    !exact
+    text = call @__ts_i64_str(iv)
+    !iv
+    return text
+
+@__ts_flat_bool_text(v: i64, inspect: i64) -> ptr:
+L_ENTRY:
+    isf = eq v, 0
+    ist = eq v, 1
+    valid = or isf, ist
+    !isf
+    !ist
+    br valid -> L_RENDER, L_MISSING
+L_RENDER:
+    !valid
+    !inspect
+    text = call @__ts_bool_str(v)
+    !v
+    return text
+L_MISSING:
+    !valid
+    !v
+    want = ne inspect, 0
+    !inspect
+    br want -> L_UNSUPPORTED, L_BLANK
+L_UNSUPPORTED:
+    !want
+    panic(77056)
+L_BLANK:
+    !want
+    blank = call @__ts_str_const(&TSC_ZERO_S, 0)
+    return blank
+`;
+
+const DATE_UTC_PRELUDE = `
+@import "sa_std/time/time.sai"
+@__ts_date_utc_string(ms: f64) -> ptr:
+L_ENTRY:
+    iv = fptosi ms as i64
+    !ms
+    h = call @sa_time_format_utc(iv, 0)
+    !iv
+    s = call @__ts_fmtbuf_str(h)
+    !h
+    return s
+`;
+
 export const PRELUDE2 = `
 @__ts_fabs(v: f64) -> f64:
 L_ENTRY:
@@ -20697,6 +20991,45 @@ L_FD:
     !w
     !s
     return out
+
+@__ts_date_read_ms(handle: ptr) -> f64:
+L_ENTRY:
+    undef = eq handle, 0
+    nil = eq handle, 1
+    absent = or undef, nil
+    !undef
+    !nil
+    br absent -> L_ABSENT, L_PRESENT
+L_ABSENT:
+    !absent
+    !handle
+    panic(77055)
+L_PRESENT:
+    !absent
+    ms = load handle+0 as f64
+    !handle
+    return ms
+
+@__ts_date_clip(ms: f64) -> f64:
+L_ENTRY:
+    lo = fcmp_ge ms, -8640000000000000.0
+    hi = fcmp_le ms, 8640000000000000.0
+    valid = and lo, hi
+    !lo
+    !hi
+    br valid -> L_VALID, L_INVALID
+L_VALID:
+    !valid
+    int = fptosi ms as i64
+    !ms
+    fv = sitofp int as f64
+    !int
+    return fv
+L_INVALID:
+    !valid
+    !ms
+    nv = bitcast ${PRESENT_NAN_BITS} as f64
+    return nv
 
 @__ts_date_iso(ms: f64) -> ptr:
 L_ENTRY:
@@ -22336,8 +22669,7 @@ export function extractField(c, srcVal, name) {
   return { reg: v, ty: f.ty };
 }
 export function isPtrKind(k) {
-  return k === 'arr' || k === 'obj' || k === 'cls' || k === 'fn' ||
-    k === 'dict' || k === 'set' || k === 'tup' || k === 'sym';
+  return PTR_KINDS.includes(k);
 }
 // (repr-matrix, JEV table_driven 1.0/1.0) absentCond: i1 register, 1
 // iff val holds the absent sentinel of the given kind ('undefined' or
@@ -22347,7 +22679,7 @@ export function absentCond(c, val, absentKind) {
   const t = val.ty;
   const undef = absentKind === 'undefined';
   if (t.k === 'opt') { const r = c.fresh('r'); c.ins(r + ' = eq ' + (val.present || '1') + ', ' + (undef ? 0 : 2)); return r; }
-  if (t.k === 'num' || t.k === 'enum' || t.k === 'date' || (t.k === 'lit' && t.base.k === 'num')) {
+  if (t.k === 'num' || t.k === 'enum' || (t.k === 'lit' && t.base.k === 'num')) {
     const b = c.fresh('r'); c.ins(b + ' = bitcast ' + val.reg + ' as i64');
     const r = c.fresh('r'); c.ins(r + ' = eq ' + b + ', ' + (undef ? UNDEF_NUM_BITS : NULL_NUM_BITS)); c.ins('!' + b); return r;
   }
@@ -22589,6 +22921,84 @@ export function declarePatternOnly(c, pattern, srcTy) {
   return leafTys;
 }
 
+function localArrayLiteralElement(n, elemKind) {
+  if (elemKind === 'bool') return n?.type === 'Literal' && typeof n.value === 'boolean';
+  if (elemKind === 'str') return n?.type === 'Literal' && typeof n.value === 'string';
+  return !!n && ((n.type === 'Literal' && typeof n.value === 'number')
+    || (n.type === 'UnaryExpression' && (n.operator === '+' || n.operator === '-')
+      && n.argument.type === 'Literal' && typeof n.argument.value === 'number'));
+}
+
+// A local slot can be shared only within a proven non-escaping const group.
+// Limit the roots/aliases to simple declarations in this function's body;
+// an ambiguous name, capture, rebind, field/argument use or other reference
+// escape leaves the entire group on the existing lowering path.
+function localArraySlotBindings(body) {
+  const byName = new Map(), bindingIds = new Set(), groups = [];
+  for (const st of body.body) {
+    if (st.type !== 'VariableDeclaration' || st.kind !== 'const') continue;
+    for (const d of st.declarations) {
+      if (!isId(d.id) || !d.init || byName.has(d.id.name)) continue;
+      const annotation = d.id.typeAnnotation?.typeAnnotation;
+      const keyword = annotation?.type === 'TSArrayType' ? annotation.elementType.type : null;
+      const annotatedKind = keyword === 'TSNumberKeyword' ? 'num' : keyword === 'TSBooleanKeyword' ? 'bool'
+        : keyword === 'TSStringKeyword' ? 'str' : null;
+      if (annotation && !annotatedKind) continue;
+      let group = isId(d.init) ? byName.get(d.init.name) : null;
+      if (group && annotatedKind && group.elemKind !== annotatedKind) continue;
+      // All three literal paths share the backing-pointer slot and element
+      // stride; numeric, boolean and string payloads keep their own types.
+      const elemKind = annotatedKind || 'num';
+      if (!group && d.init.type === 'ArrayExpression' && (annotation || d.init.elements.length)
+          && d.init.elements.every(n => localArrayLiteralElement(n, elemKind))) {
+        group = { decls: [], local: true, elemKind };
+        groups.push(group);
+      }
+      if (!group) continue;
+      byName.set(d.id.name, group);
+      group.decls.push(d);
+      bindingIds.add(d.id);
+      if (isId(d.init)) bindingIds.add(d.init);
+    }
+  }
+  if (!groups.some(g => g.decls.length > 1)) return null;
+  const localUse = (n, p, gp, elemKind) => {
+    // Strict comparison of plain identifiers neither leaks nor mutates them.
+    if (p?.type === 'BinaryExpression' && (p.operator === '===' || p.operator === '!==')
+        && isId(p.left) && isId(p.right)) return true;
+    if (p?.type !== 'MemberExpression' || p.object !== n || p.optional) return false;
+    if (gp?.type === 'UpdateExpression' || (gp?.type === 'UnaryExpression' && gp.operator === 'delete')) return false;
+    if (p.computed) {
+      return p.property.type === 'Literal' && Number.isSafeInteger(p.property.value) && p.property.value >= 0
+        && (gp?.left !== p || (gp.type === 'AssignmentExpression' && gp.operator === '=' && localArrayLiteralElement(gp.right, elemKind)));
+    }
+    if (isId(p.property, 'length')) return gp?.left !== p;
+    // Literal operands keep a previously evaluated receiver/index from
+    // straddling another growth (and avoid changing argument evaluation).
+    if (gp?.type !== 'CallExpression' || gp.callee !== p || gp.optional) return false;
+    const method = memberName(p);
+    return ['push', 'unshift', 'splice'].includes(method)
+      && gp.arguments.every((arg, i) => localArrayLiteralElement(arg, method === 'splice' && i < 2 ? 'num' : elemKind));
+  };
+  const scan = (n, p, gp, nested) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { for (const x of n) scan(x, p, gp, nested); return; }
+    if (isId(n)) {
+      const g = byName.get(n.name);
+      if (g && !bindingIds.has(n) && (nested || !localUse(n, p, gp, g.elemKind))) g.local = false;
+      return;
+    }
+    nested ||= n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression'
+      || n.type === 'ArrowFunctionExpression' || n.type === 'ClassDeclaration' || n.type === 'ClassExpression';
+    for (const key of Object.keys(n)) {
+      if (key === 'typeAnnotation' || key === 'returnType' || key === 'typeParameters' || key === 'superTypeParameters') continue;
+      scan(n[key], n, p, nested);
+    }
+  };
+  scan(body, null, null, false);
+  return new Map(groups.filter(g => g.local && g.decls.length > 1).flatMap(g => g.decls.map(d => [d, g.elemKind])));
+}
+
 export function genVarDecl(c, st) {
   for (const d of st.declarations) {
     if (d.id.type === 'ArrayPattern' || d.id.type === 'ObjectPattern') {
@@ -22613,7 +23023,17 @@ export function genVarDecl(c, st) {
     const cell = c.capturedNames ? c.capturedNames.has(name) : false;
     let symId = undefined;
     if (d.init && d.init.type === 'CallExpression' && isId(d.init.callee, 'Symbol')) symId = G.symDecls++;
+    const localElemKind = c.localArraySlotBindings?.get(d);
+    const localArray = localElemKind && !cell && ty.k === 'arr' && ty.elem.k === localElemKind;
+    const source = localArray && isId(d.init) ? c.lookup(d.init.name) : null;
+    if (source?.localArraySlot && sameTy(source.ty, ty)) {
+      // A same-type const identifier read is effect-free. Both names load
+      // the same backing pointer after the existing growth writebacks.
+      c.declare(name, { ...source, name, ty });
+      continue;
+    }
     const info = c.allocVar(name, ty, { cell, symId });
+    if (localArray && d.init.type === 'ArrayExpression') info.localArraySlot = true;
     if (d.init) {
       let v;
       if ((ty.k === 'tup' || ty.k === 'arr') && d.init.type === 'ArrayExpression') v = genArrayLiteral(c, d.init, ty);
@@ -22621,7 +23041,7 @@ export function genVarDecl(c, st) {
       else if ((d.init.type === 'ArrowFunctionExpression' || d.init.type === 'FunctionExpression') && ty.k === 'fn') v = genFnValueInternal(c, d.init, ty, null);
       else v = genExpr(c, d.init);
       excRouteIfThrown(c, v);
-      c.storeVar(info, v);
+      c.storeVar(info, v, st.kind === 'const');
       // (hashmap E9) alias origin: a local initialized from an array
       // element/field read aliases that storage (see resolvePushTarget).
       if (d.init && d.init.type === 'MemberExpression' && ty.k === 'arr' && c.fnKind !== 'closure' && isPureLvalue(d.init)) info.aliasOrigin = d.init;
@@ -22728,6 +23148,7 @@ export function buildFunction(job) {
     superName: ci ? ci.superName : null, isCtor: fnKind === 'ctor',
   });
   c.capturedNames = capturedNamesOf(c, node && node.body && node.body.type === 'BlockStatement' ? node.body.body : [], []);
+  if (fnKind === 'fn' && node?.body?.type === 'BlockStatement') c.localArraySlotBindings = localArraySlotBindings(node.body);
   // bind params
   fnTy.params.forEach((p, i) => {
     const regs = argRegs[i];
@@ -23240,9 +23661,12 @@ export function genSegment(c, stmts, keyPrefix, nsQn) {
 }
 export function translate(entryPath) {
   if (!__bridge) throw new Reject('BRIDGE_UNAVAILABLE', 'tssla_bridge.node could not be loaded' + (__bridgeErr ? ': ' + (__bridgeErr.message || __bridgeErr) : '') + ' -- refusing to run without the bridge (no silent fallback to hand-rolled typing)');
+  // translate() is synchronous: start every entry with fresh files,
+  // declarations, jobs, literal tables and generated code, even after a
+  // rejected input. Helpers see the live state for this invocation.
+  bridgeCloseAllSessions();
+  G = createCompilationState();
   try {
-  G.dictEnabled = false; // (objfield) reset before loadFile: resolveTypeNode sets it during collection
-  G.setEnabled = false; // (prim_set) reset before loadFile: resolveTypeNode/genNew set it
   const entryFc = loadFile(path.resolve(entryPath));
   // (hashmap) Forward class references in field annotations read as ANY at
   // registration time (mapper M7); re-resolve them now that every class is
@@ -23283,7 +23707,9 @@ export function translate(entryPath) {
   const total = G.rtSlots.length * 8;
   const parts = [];
   parts.push(PRELUDE.trim());
+  if (DATE_STRING_UTC) parts.push(DATE_UTC_PRELUDE.trim());
   parts.push(PRELUDE2.trim());
+  if (G.flatDisplayEnabled) parts.push(FLAT_DISPLAY_PRELUDE.trim());
   // (objfield) Dictionary runtime: only when the program uses a dict.
   if (G.dictEnabled) parts.push(DICT_PRELUDE.trim());
   // (prim_set) Set runtime: only when the program uses a Set.
