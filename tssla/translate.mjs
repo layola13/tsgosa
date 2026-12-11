@@ -11916,7 +11916,9 @@ export class Ctx {
         const pv = this.fresh('r');
         this.ins(pv + ' = bitcast ' + pay + ' as ptr');
         this.ins('!' + pay);
-        const sv = this.toStr({ reg: pv, ty: cs.ty });
+        // (i1-absent, JEV inspect_iso 0.98/0.98) console.log inspect of a
+        // Date is ISO; template/String() keeps the UTC string form.
+        const sv = inspect ? dateDisplay(this, { reg: pv, ty: cs.ty }) : this.toStr({ reg: pv, ty: cs.ty });
         this.ins('store ' + resSlot + '+0, ' + sv.reg + ' as ptr');
         this.ins('!' + sv.reg);
       } else if (cs.ty.k === 'num') {
