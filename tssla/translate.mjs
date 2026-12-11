@@ -11013,9 +11013,9 @@ export class Ctx {
     // taggedEq -> boxForEq when the target union lacks the literal, e.g.
     // ("a"|"b") === "c"). Mirrors coerce's entry widening.
     if (val.ty.k === 'lit') val = { reg: val.reg, ty: val.ty.base, present: val.present };
-    const tag = { num: 0, str: 1, bool: 2, null: 3, undef: 4, arr: 5, obj: 6, cls: 6, fn: 7, sym: 8, enum: 0, tup: 5 }[val.ty.k];
+    const tag = { num: 0, str: 1, bool: 2, null: 3, undef: 4, arr: 5, obj: 6, cls: 6, fn: 7, sym: 8, enum: 0, tup: 5, date: 9 }[val.ty.k];
     if (tag === undefined) { return val.reg; }
-    if (val.ty.k === 'num' || val.ty.k === 'enum' || val.ty.k === 'bool') {
+    if (val.ty.k === 'num' || val.ty.k === 'enum' || val.ty.k === 'bool' || val.ty.k === 'date') {
       // (repr-matrix) scalar sentinel boxes by absent kind (tag 4
       // undefined / tag 3 null), not as a present num/bool payload.
       const slot = this.fresh('s'); this.ins(slot + ' = stack_alloc 8');
@@ -11293,7 +11293,7 @@ export class Ctx {
       tag = unionOptIndex(targetElem, base);
       if (tag < 0) throw unsupported('ANY_ESCAPE', 'box ' + ek + '[] element into ' + typeKey(targetElem) + ' without a union member (6-7)');
     } else {
-      tag = { num: 0, str: 1, bool: 2, null: 3, undef: 4, arr: 5, obj: 6, cls: 6, fn: 7, sym: 8, enum: 0, tup: 5 }[ek];
+      tag = { num: 0, str: 1, bool: 2, null: 3, undef: 4, arr: 5, obj: 6, cls: 6, fn: 7, sym: 8, enum: 0, tup: 5, date: 9 }[ek];
       if (tag === undefined) throw unsupported('ANY_ESCAPE', 'box ' + ek + '[] element into any[] without a provable box (6-7)');
     }
     const isNullish = ek === 'null' || ek === 'undef';
@@ -11497,6 +11497,18 @@ export class Ctx {
         this.ins('!' + val.reg);
         this.ins(c + ' = and ' + nz + ', ' + self);
         this.ins('!' + nz); this.ins('!' + self);
+        return c;
+      }
+      case 'date': {
+        // (tsa-fix3) absent date (NaN payload 1/2) is falsy; any present
+        // date -- including epoch 0 -- is truthy (JS objects are always
+        // truthy). Must NOT join the num case: 0.0 is falsy, Date(0) is not.
+        const iu = absentCond(this, val, 'undefined');
+        const inu = absentCond(this, val, 'null');
+        const ab = this.fresh('r'); this.ins(ab + ' = or ' + iu + ', ' + inu);
+        this.ins('!' + iu); this.ins('!' + inu);
+        this.ins(c + ' = eq ' + ab + ', 0'); this.ins('!' + ab);
+        this.ins('!' + val.reg);
         return c;
       }
       case 'str': {
@@ -11859,7 +11871,7 @@ export class Ctx {
     const Lfall = this.newLabel('TSFALL');
     const cases = [
       { tag: 0, ty: NUM }, { tag: 1, ty: STR }, { tag: 2, ty: BOOL },
-      { tag: 3, ty: NULLT }, { tag: 4, ty: UNDEF },
+      { tag: 3, ty: NULLT }, { tag: 4, ty: UNDEF }, { tag: 9, ty: { k: 'date' } },
     ];
     const chkLabels = cases.map(() => this.newLabel('TSC'));
     const doLabels = cases.map(() => this.newLabel('TSDO'));
@@ -11870,11 +11882,11 @@ export class Ctx {
       this.ins(eq + ' = eq ' + tag + ', ' + cs.tag);
       this.fn.br(eq, doLabels[i], i + 1 < cases.length ? chkLabels[i + 1] : Lfall);
       this.fn.block(doLabels[i]);
-      if (cs.ty.k === 'num') {
+      if (cs.ty.k === 'num' || cs.ty.k === 'date') {
         const pv = this.fresh('r');
         this.ins(pv + ' = bitcast ' + pay + ' as f64');
         this.ins('!' + pay);
-        const sv = this.toStr({ reg: pv, ty: NUM });
+        const sv = this.toStr({ reg: pv, ty: cs.ty });
         this.ins('store ' + resSlot + '+0, ' + sv.reg + ' as ptr');
         this.ins('!' + sv.reg);
       } else if (cs.ty.k === 'str') {
@@ -13180,7 +13192,7 @@ export function taggedEq(c, l, r) {
   const tag = c.fresh('r'); c.ins(tag + ' = load ' + l.reg + '+0 as i64');
   const lp = c.fresh('r'); c.ins(lp + ' = load ' + l.reg + '+8 as i64');
   const rp = c.fresh('r'); c.ins(rp + ' = load ' + r.reg + '+8 as i64');
-  const opts = l.ty.k === 'union' ? l.ty.opts : [NUM, STR, BOOL, NULLT, UNDEF, arrT(ANY), objT([]), fnT([], ANY), SYM];
+  const opts = l.ty.k === 'union' ? l.ty.opts : [NUM, STR, BOOL, NULLT, UNDEF, arrT(ANY), objT([]), fnT([], ANY), SYM, { k: 'date' }];
   const Lend2 = c.newLabel('TE2');
   let curTag = tag;
   opts.forEach((o, i) => {
@@ -13198,7 +13210,7 @@ export function taggedEq(c, l, r) {
     c.fn.block(Lcase);
     let cmp = null;
     const ok = o.k === 'lit' ? o.base.k : o.k;
-    if (ok === 'num' || ok === 'enum') {
+    if (ok === 'num' || ok === 'enum' || ok === 'date') {
       const a = c.fresh('r'); c.ins(a + ' = bitcast ' + lp + ' as f64');
       const b = c.fresh('r'); c.ins(b + ' = bitcast ' + rp + ' as f64');
       cmp = c.fresh('r'); c.ins(cmp + ' = fcmp_eq ' + a + ', ' + b);
@@ -13840,7 +13852,7 @@ export function truthyTagged(c, v) {
   const tag = c.fresh('r'); c.ins(tag + ' = load ' + v.reg + '+0 as i64');
   const pay = c.fresh('r'); c.ins(pay + ' = load ' + v.reg + '+8 as i64');
   c.ins('!' + v.reg);
-  const opts = v.ty.k === 'union' ? v.ty.opts : [NUM, STR, BOOL, NULLT, UNDEF, arrT(ANY), objT([]), fnT([], ANY), SYM];
+  const opts = v.ty.k === 'union' ? v.ty.opts : [NUM, STR, BOOL, NULLT, UNDEF, arrT(ANY), objT([]), fnT([], ANY), SYM, { k: 'date' }];
   const Lend = c.newLabel('TTE');
   opts.forEach((o, i) => {
     const eq = c.fresh('r'); c.ins(eq + ' = eq ' + tag + ', ' + i);
@@ -13857,9 +13869,9 @@ export function truthyTagged(c, v) {
     c.fn.block(Lcase);
     let t = null;
     const ok = o.k === 'lit' ? o.base.k : o.k;
-    if (ok === 'num' || ok === 'enum') {
+    if (ok === 'num' || ok === 'enum' || ok === 'date') {
       const f = c.fresh('r'); c.ins(f + ' = bitcast ' + pay + ' as f64');
-      t = c.truthy({ reg: f, ty: NUM });
+      t = c.truthy({ reg: f, ty: ok === 'date' ? { k: 'date' } : NUM });
     } else if (ok === 'str') {
       const p = c.fresh('r'); c.ins(p + ' = bitcast ' + pay + ' as ptr');
       t = c.truthy({ reg: p, ty: STR });
@@ -14009,7 +14021,7 @@ export function typeofValue(c, v) {
       const tag = c.fresh('r'); c.ins(tag + ' = load ' + v.reg + '+0 as i64');
       const pay = c.fresh('r'); c.ins(pay + ' = load ' + v.reg + '+8 as i64');
       c.ins('!' + v.reg);
-      const opts = v.ty.k === 'union' ? v.ty.opts : [NUM, STR, BOOL, NULLT, UNDEF, arrT(ANY), objT([]), fnT([], ANY), SYM];
+      const opts = v.ty.k === 'union' ? v.ty.opts : [NUM, STR, BOOL, NULLT, UNDEF, arrT(ANY), objT([]), fnT([], ANY), SYM, { k: 'date' }];
       const Lend = c.newLabel('TOE2');
       opts.forEach((o, i) => {
         const eq = c.fresh('r'); c.ins(eq + ' = eq ' + tag + ', ' + i);
@@ -14019,7 +14031,7 @@ export function typeofValue(c, v) {
         c.fn.block(Lcase);
         let pv = null;
         const ok2 = o.k === 'lit' ? o.base.k : o.k;
-        if (ok2 === 'num' || ok2 === 'enum' || ok2 === 'str') { pv = c.fresh('r'); c.ins(pv + ' = bitcast ' + pay + ' as ' + (ok2 === 'str' ? 'ptr' : 'f64')); }
+        if (ok2 === 'num' || ok2 === 'enum' || ok2 === 'str' || ok2 === 'date') { pv = c.fresh('r'); c.ins(pv + ' = bitcast ' + pay + ' as ' + (ok2 === 'str' ? 'ptr' : 'f64')); }
         else if (ok2 === 'bool') { pv = pay; }
         const sv = typeofValue(c, { reg: pv, ty: o });
         c.ins('store ' + resSlot + '+0, ' + sv.reg + ' as ptr'); c.ins('!' + sv.reg);
@@ -16577,7 +16589,7 @@ export function arrayStaticCall(c, mn, e) {
   if (mn === 'isArray') {
     // (singletons-fix, J05) Array.isArray: a runtime tag check on the
     // argument. The any tag table (boxAny) is num:0 str:1 bool:2 null:3
-    // undef:4 arr:5 obj:6 cls:6 fn:7 sym:8 tup:5, so an array is tag 5.
+    // undef:4 arr:5 obj:6 cls:6 fn:7 sym:8 tup:5 date:9, so an array is tag 5.
     // A union value is a 16-byte [member-idx, payload] box (coerce), so
     // isArray on a union compares the member index against the array
     // members. An opt value carries a present flag (present||1). All other
