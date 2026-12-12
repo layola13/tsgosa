@@ -1810,6 +1810,13 @@ L_BINUSE:
     jmp L_SCAN
 L_BINSCAN:
     !bink
+    clflag = and flags, 10
+    br clflag -> L_SKIPBIN, L_BINSCAN2
+L_SKIPBIN:
+    !clflag
+    jmp L_SCAN
+L_BINSCAN2:
+    !clflag
     nul = call @memchr(&data, 0, dlen)
     isbin = ne nul, 0
     !nul
@@ -1872,6 +1879,16 @@ L_NOTFOUND:
     jmp L_DONE
 L_FOUND:
     !found
+    isl9 = and flags, 8
+    br isl9 -> L_LHIT, L_FOUND2
+L_LHIT:
+    !isl9
+    !hit
+    !pos
+    store cnt_slot+0, 1 as i64
+    jmp L_DONE
+L_FOUND2:
+    !isl9
     hitu = bitcast hit as u64
     !hit
     ls_slot = stack_alloc 8
