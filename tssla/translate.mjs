@@ -21186,6 +21186,7 @@ const HOST_PRELUDE = `
 @extern pthread_mutex_unlock(&m: ptr) -> i32
 @extern memset(&d: ptr, c: i32, n: u64) -> ptr
 @extern sysconf(name: i32) -> i64
+@extern getenv(&name: ptr) -> ptr
 
 @__ts_host_str_from(data: ptr, len: u64) -> ptr:
 L_ENTRY:
@@ -22839,27 +22840,149 @@ L_FADV2:
 @const TSC_COLON = utf8:":"
 @const TSC_NL = utf8:"\\n"
 
-@__ts_host_grep_buf(data: ptr, dlen: u64, pathbody: ptr, pathlen: u64, pat: ptr, prefbody: ptr, preflen: u64, prefcolon: i64, flags: i64, state: ptr) -> i64:
+
+@__ts_host_threads() -> i64:
+L_ENTRY:
+    name = alloc 15
+    src = &TSC_THREADS_ENV
+    cp = call @memcpy(&name, &src, 14)
+    !cp
+    !src
+    endp = ptr_add name, 14
+    z8 = trunc 0 as u8
+    store endp+0, z8 as u8
+    !z8
+    !endp
+    env = call @getenv(&name)
+    !name
+    hasenv = ne env, 0
+    br hasenv -> L_PARSE, L_SYSCONF0
+L_PARSE:
+    !hasenv
+    val_slot = stack_alloc 8
+    store val_slot+0, 0 as i64
+    i_slot = stack_alloc 8
+    store i_slot+0, 0 as u64
+    jmp L_PLOOP
+L_PLOOP:
+    i = load i_slot+0 as u64
+    pp = ptr_add env, i
+    ch = load pp+0 as u8
+    !pp
+    chu = zext ch as u64
+    !ch
+    isdig = uge chu, 48
+    br isdig -> L_DIGCHK, L_PDONE
+L_DIGCHK:
+    !isdig
+    isdig2 = ule chu, 57
+    br isdig2 -> L_DIG, L_PDONE2
+L_DIG:
+    !isdig2
+    d = sub chu, 48
+    !chu
+    val = load val_slot+0 as i64
+    v10 = mul val, 10
+    !val
+    di = bitcast d as i64
+    !d
+    nval = add v10, di
+    !v10
+    !di
+    store val_slot+0, nval as i64
+    !nval
+    ni = add i, 1
+    store i_slot+0, ni as u64
+    !ni
+    !i
+    jmp L_PLOOP
+L_PDONE:
+    !isdig
+    !chu
+    jmp L_PFIN
+L_PDONE2:
+    !isdig2
+    !chu
+    jmp L_PFIN
+L_PFIN:
+    !i
+    !env
+    v = load val_slot+0 as i64
+    vpos = sgt v, 0
+    br vpos -> L_VCAP, L_SYSCONF2
+L_VCAP:
+    !vpos
+    vbig = sgt v, 8
+    br vbig -> L_V8, L_VRET
+L_V8:
+    !vbig
+    !v
+    return 8
+L_VRET:
+    !vbig
+    return v
+L_SYSCONF2:
+    !vpos
+    !v
+    jmp L_SYSCONF
+L_SYSCONF0:
+    !hasenv
+    !env
+    jmp L_SYSCONF
+L_SYSCONF:
+    ncpu = call @sysconf(84)
+    big = sgt ncpu, 8
+    br big -> L_CAP8, L_CHKCPU
+L_CAP8:
+    !big
+    !ncpu
+    return 8
+L_CHKCPU:
+    !big
+    pos = sgt ncpu, 1
+    br pos -> L_RET, L_ONE
+L_RET:
+    !pos
+    return ncpu
+L_ONE:
+    !pos
+    !ncpu
+    return 1
+
+@const TSC_THREADS_ENV = utf8:"SAGREP_THREADS"
+
+@__ts_host_grep_buf_core(data: ptr, dlen: u64, pathbody: ptr, pathlen: u64, pat: ptr, prefbody: ptr, preflen: u64, prefcolon: i64, flags: i64, state: ptr, lno_base: u64, bin_known: i64, emit_final: i64) -> i64:
 L_ENTRY:
     plen = load pat+0 as u64
     patbody = ptr_add pat, 8
     cnt_slot = stack_alloc 8
     store cnt_slot+0, 0 as i64
     lno_slot = stack_alloc 8
-    store lno_slot+0, 1 as u64
+    store lno_slot+0, lno_base as u64
     pos_slot = stack_alloc 8
     store pos_slot+0, 0 as u64
     bin_slot = stack_alloc 8
     store bin_slot+0, 0 as i64
+    bink = sge bin_known, 0
+    br bink -> L_BINUSE, L_BINSCAN
+L_BINUSE:
+    !bink
+    store bin_slot+0, bin_known as i64
+    jmp L_SCAN
+L_BINSCAN:
+    !bink
     nul = call @memchr(&data, 0, dlen)
     isbin = ne nul, 0
     !nul
-    br isbin -> L_SETBIN, L_SCAN
+    br isbin -> L_SETBIN, L_SCAN2
 L_SETBIN:
     store bin_slot+0, 1 as i64
+    !isbin
+    jmp L_SCAN
+L_SCAN2:
+    !isbin
     jmp L_SCAN
 L_SCAN:
-    !isbin
     hint_slot = stack_alloc 8
     store hint_slot+0, 0 as i64
     isic9 = and flags, 4
@@ -23099,6 +23222,13 @@ L_DONEB:
     jmp L_DONE
 L_DONE:
     cnt3 = load cnt_slot+0 as i64
+    doemit = ne emit_final, 0
+    br doemit -> L_EMITGO, L_NOEMIT
+L_NOEMIT:
+    !doemit
+    jmp L_FLUSH2
+L_EMITGO:
+    !doemit
     iscount2 = and flags, 2
     br iscount2 -> L_EMITC, L_CHKL2
 L_EMITC:
@@ -23164,7 +23294,601 @@ L_FLUSH2:
     !state
     !plen
     !patbody
+    !lno_base
+    !bin_known
+    !emit_final
     return cnt3
+
+
+@__ts_host_range_worker(shared: ptr) -> i32:
+L_ENTRY:
+    mutex = ptr_add shared, 128
+    lk = call @pthread_mutex_lock(&mutex)
+    !lk
+    wid = load shared+104 as u64
+    nwid = add wid, 1
+    store shared+104, nwid as u64
+    !nwid
+    ul = call @pthread_mutex_unlock(&mutex)
+    !ul
+    !mutex
+    ranges = load shared+72 as ptr
+    roff = mul wid, 16
+    rp = ptr_add ranges, roff
+    !roff
+    start = load rp+0 as u64
+    end = load rp+8 as u64
+    !rp
+    !ranges
+    results = load shared+80 as ptr
+    eoff = mul wid, 32
+    ep = ptr_add results, eoff
+    !eoff
+    data = load shared+0 as ptr
+    seg = ptr_add data, start
+    seglen = sub end, start
+    phase = load shared+64 as i64
+    isphase0 = eq phase, 0
+    br isphase0 -> L_PHASE0, L_PHASE1
+L_PHASE0:
+    !isphase0
+    !phase
+    nul = call @memchr(&seg, 0, seglen)
+    isbin = ne nul, 0
+    !nul
+    br isbin -> L_SETBIN, L_NLCHK
+L_SETBIN:
+    store ep+8, 1 as i64
+    jmp L_NLCHK2
+L_NLCHK:
+    jmp L_NLCHK2
+L_NLCHK2:
+    !isbin
+    flags = load shared+48 as i64
+    isn = and flags, 1
+    !flags
+    br isn -> L_NLCOUNT, L_P0DONE0
+L_NLCOUNT:
+    !isn
+    scan_slot = stack_alloc 8
+    store scan_slot+0, 0 as u64
+    nl_slot = stack_alloc 8
+    store nl_slot+0, 0 as u64
+    jmp L_NLLOOP
+L_NLLOOP:
+    scan = load scan_slot+0 as u64
+    more = ult scan, seglen
+    br more -> L_NLFIND, L_NLDONE
+L_NLFIND:
+    !more
+    scanp = ptr_add seg, scan
+    rem = sub seglen, scan
+    nlp = call @memchr(&scanp, 10, rem)
+    !rem
+    !scanp
+    hasnl = ne nlp, 0
+    br hasnl -> L_NLINC, L_NLDONE2
+L_NLINC:
+    !hasnl
+    nlpos = sub nlp, seg
+    !nlp
+    nlc = load nl_slot+0 as u64
+    nnlc = add nlc, 1
+    store nl_slot+0, nnlc as u64
+    !nnlc
+    !nlc
+    nscan = add nlpos, 1
+    !nlpos
+    store scan_slot+0, nscan as u64
+    !nscan
+    !scan
+    jmp L_NLLOOP
+L_NLDONE2:
+    !hasnl
+    !nlp
+    !scan
+    jmp L_NLSTORE
+L_NLDONE:
+    !more
+    !scan
+    jmp L_NLSTORE
+L_NLSTORE:
+    nlc2 = load nl_slot+0 as u64
+    store ep+16, nlc2 as u64
+    !nlc2
+    jmp L_P0DONE
+L_P0DONE0:
+    !isn
+    jmp L_P0DONE
+L_P0DONE:
+    !seg
+    !seglen
+    !start
+    !end
+    !ep
+    !results
+    !data
+    !wid
+    !shared
+    return 0
+L_PHASE1:
+    !isphase0
+    !phase
+    nw = load shared+56 as u64
+    bin_slot = stack_alloc 8
+    store bin_slot+0, 0 as i64
+    lno_slot = stack_alloc 8
+    store lno_slot+0, 1 as u64
+    k_slot = stack_alloc 8
+    store k_slot+0, 0 as u64
+    jmp L_KLOOP
+L_KLOOP:
+    k = load k_slot+0 as u64
+    kmore = ult k, nw
+    br kmore -> L_KBODY, L_KDONE
+L_KBODY:
+    !kmore
+    koff = mul k, 32
+    kp = ptr_add results, koff
+    !koff
+    kb = load kp+8 as i64
+    kbv = ne kb, 0
+    !kb
+    br kbv -> L_KBIN, L_KNL
+L_KBIN:
+    store bin_slot+0, 1 as i64
+    jmp L_KNL2
+L_KNL:
+    jmp L_KNL2
+L_KNL2:
+    !kbv
+    klt = ult k, wid
+    br klt -> L_KADD, L_KNEXT
+L_KADD:
+    !klt
+    knl = load kp+16 as u64
+    lno = load lno_slot+0 as u64
+    nlno = add lno, knl
+    !lno
+    !knl
+    store lno_slot+0, nlno as u64
+    !nlno
+    jmp L_KNEXT2
+L_KNEXT:
+    !klt
+    jmp L_KNEXT2
+L_KNEXT2:
+    !kp
+    nk = add k, 1
+    store k_slot+0, nk as u64
+    !nk
+    !k
+    jmp L_KLOOP
+L_KDONE:
+    !kmore
+    !k
+    !nw
+    state = alloc 40
+    obuf = alloc 65536
+    store state+0, obuf as ptr
+    !obuf
+    store state+8, 0 as u64
+    store state+16, 65536 as u64
+    store state+24, 0 as u64
+    store state+32, 1 as u64
+    pathbody = load shared+88 as ptr
+    pathlen = load shared+96 as u64
+    pat = load shared+16 as ptr
+    prefbody = load shared+24 as ptr
+    preflen = load shared+32 as u64
+    prefcolon = load shared+40 as i64
+    flags2 = load shared+48 as i64
+    lno_base = load lno_slot+0 as u64
+    bin_known = load bin_slot+0 as i64
+    cnt = call @__ts_host_grep_buf_core(seg, seglen, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags2, state, lno_base, bin_known, 0)
+    !lno_base
+    !bin_known
+    !pathbody
+    !pathlen
+    !pat
+    !prefbody
+    !preflen
+    !prefcolon
+    !flags2
+    store ep+0, cnt as i64
+    !cnt
+    store ep+24, state as ptr
+    !state
+    !seg
+    !seglen
+    !start
+    !end
+    !ep
+    !results
+    !data
+    !wid
+    !shared
+    return 0
+
+@const TSC_RANGE_VT = vtable { call = @__ts_host_range_worker }
+
+@ffi_wrapper __ts_host_range_spawn(shared: ptr) -> i32:
+L_ENTRY:
+    vt = &TSC_RANGE_VT
+    f = load vt+0 as ptr
+    !vt
+    sf = assume_safe f
+    h = call @pthread_spawn(*sf, *shared)
+    !shared
+    return h
+
+@__ts_host_range_run(shared: ptr, nw: u64) -> void:
+L_ENTRY:
+    store shared+104, 0 as u64
+    handles = alloc 64
+    i_slot = stack_alloc 8
+    store i_slot+0, 1 as u64
+    jmp L_SLOOP
+L_SLOOP:
+    i = load i_slot+0 as u64
+    smore = ult i, nw
+    br smore -> L_SBODY, L_MAINWORK
+L_SBODY:
+    !smore
+    h = call @__ts_host_range_spawn(shared)
+    off = mul i, 8
+    hp = ptr_add handles, off
+    !off
+    store hp+0, h as i32
+    !hp
+    !h
+    ni = add i, 1
+    store i_slot+0, ni as u64
+    !ni
+    !i
+    jmp L_SLOOP
+L_MAINWORK:
+    !smore
+    !i
+    mw = call @__ts_host_range_worker(shared)
+    !mw
+    store i_slot+0, 1 as u64
+    jmp L_JLOOP
+L_JLOOP:
+    j = load i_slot+0 as u64
+    jmore = ult j, nw
+    br jmore -> L_JBODY, L_DONE
+L_JBODY:
+    !jmore
+    off2 = mul j, 8
+    hp2 = ptr_add handles, off2
+    !off2
+    hh = load hp2+0 as i32
+    !hp2
+    out_slot = stack_alloc 8
+    store out_slot+0, 0 as u64
+    jst = call @sa_pthread_join(hh, *out_slot)
+    !jst
+    !hh
+    nj = add j, 1
+    store i_slot+0, nj as u64
+    !nj
+    !j
+    jmp L_JLOOP
+L_DONE:
+    !jmore
+    !j
+    !handles
+    !shared
+    !nw
+    return
+
+@__ts_host_grep_buf_par(data: ptr, dlen: u64, pathbody: ptr, pathlen: u64, pat: ptr, prefbody: ptr, preflen: u64, prefcolon: i64, flags: i64, state: ptr, nw: u64) -> i64:
+L_ENTRY:
+    rbytes = mul nw, 16
+    ranges = alloc rbytes
+    !rbytes
+    i_slot = stack_alloc 8
+    store i_slot+0, 0 as u64
+    jmp L_RLOOP
+L_RLOOP:
+    i = load i_slot+0 as u64
+    more = ult i, nw
+    br more -> L_RBODY, L_RDONE
+L_RBODY:
+    !more
+    isfirst = eq i, 0
+    br isfirst -> L_RFIRST, L_RALIGN
+L_RFIRST:
+    !isfirst
+    startv = add 0, 0
+    jmp L_RSTORE
+L_RALIGN:
+    !isfirst
+    prod = mul dlen, i
+    nominal = udiv prod, nw
+    !prod
+    past = uge nominal, dlen
+    br past -> L_RPAST, L_RFIND
+L_RPAST:
+    !past
+    !nominal
+    startv = add dlen, 0
+    jmp L_RSTORE
+L_RFIND:
+    !past
+    np = ptr_add data, nominal
+    rem = sub dlen, nominal
+    !nominal
+    nlp = call @memchr(&np, 10, rem)
+    !rem
+    hasnl = ne nlp, 0
+    br hasnl -> L_RNL, L_RNONL
+L_RNL:
+    !hasnl
+    nlpos = sub nlp, data
+    !nlp
+    !np
+    startv = add nlpos, 1
+    !nlpos
+    jmp L_RSTORE
+L_RNONL:
+    !hasnl
+    !nlp
+    !np
+    startv = add dlen, 0
+    jmp L_RSTORE
+L_RSTORE:
+    off = mul i, 16
+    rp = ptr_add ranges, off
+    !off
+    store rp+0, startv as u64
+    !startv
+    !rp
+    ni = add i, 1
+    store i_slot+0, ni as u64
+    !ni
+    !i
+    jmp L_RLOOP
+L_RDONE:
+    !more
+    !i
+    store i_slot+0, 0 as u64
+    jmp L_ELOOP
+L_ELOOP:
+    ei = load i_slot+0 as u64
+    emore = ult ei, nw
+    br emore -> L_EBODY, L_EDONE
+L_EBODY:
+    !emore
+    eoff = mul ei, 16
+    ep = ptr_add ranges, eoff
+    !eoff
+    last = sub nw, 1
+    islast = eq ei, last
+    !last
+    br islast -> L_ELAST, L_ENEXT
+L_ELAST:
+    !islast
+    store ep+8, dlen as u64
+    jmp L_ENEXT2
+L_ENEXT:
+    !islast
+    nei = add ei, 1
+    noff = mul nei, 16
+    !nei
+    np2 = ptr_add ranges, noff
+    !noff
+    nstart = load np2+0 as u64
+    !np2
+    store ep+8, nstart as u64
+    !nstart
+    jmp L_ENEXT2
+L_ENEXT2:
+    !ep
+    nei2 = add ei, 1
+    store i_slot+0, nei2 as u64
+    !nei2
+    !ei
+    jmp L_ELOOP
+L_EDONE:
+    !emore
+    !ei
+    ebytes = mul nw, 32
+    results = alloc ebytes
+    ms = call @memset(&results, 0, ebytes)
+    !ebytes
+    !ms
+    shared = alloc 256
+    ms2 = call @memset(&shared, 0, 256)
+    !ms2
+    store shared+0, data as ptr
+    store shared+8, dlen as u64
+    store shared+16, pat as ptr
+    store shared+24, prefbody as ptr
+    store shared+32, preflen as u64
+    store shared+40, prefcolon as i64
+    store shared+48, flags as i64
+    store shared+56, nw as u64
+    store shared+64, 0 as i64
+    store shared+72, ranges as ptr
+    store shared+80, results as ptr
+    store shared+88, pathbody as ptr
+    store shared+96, pathlen as u64
+    call @__ts_host_range_run(shared, nw)
+    store shared+64, 1 as i64
+    call @__ts_host_range_run(shared, nw)
+    tot_slot = stack_alloc 8
+    store tot_slot+0, 0 as i64
+    bin_slot = stack_alloc 8
+    store bin_slot+0, 0 as i64
+    store i_slot+0, 0 as u64
+    jmp L_FLOOP
+L_FLOOP:
+    fi = load i_slot+0 as u64
+    fmore = ult fi, nw
+    br fmore -> L_FBODY, L_FDONE
+L_FBODY:
+    !fmore
+    foff = mul fi, 32
+    fp = ptr_add results, foff
+    !foff
+    fcnt = load fp+0 as i64
+    tot = load tot_slot+0 as i64
+    ntot = add tot, fcnt
+    !tot
+    !fcnt
+    store tot_slot+0, ntot as i64
+    !ntot
+    fbin = load fp+8 as i64
+    fbinv = ne fbin, 0
+    !fbin
+    br fbinv -> L_FBIN, L_FOUT
+L_FBIN:
+    store bin_slot+0, 1 as i64
+    jmp L_FOUT2
+L_FOUT:
+    jmp L_FOUT2
+L_FOUT2:
+    !fbinv
+    fstate = load fp+24 as ptr
+    !fp
+    fbuf = load fstate+0 as ptr
+    flen = load fstate+8 as u64
+    call @__ts_host_out(state, fbuf, flen)
+    !fbuf
+    !flen
+    !fstate
+    nfi = add fi, 1
+    store i_slot+0, nfi as u64
+    !nfi
+    !fi
+    jmp L_FLOOP
+L_FDONE:
+    !fmore
+    !fi
+    call @__ts_host_out_maybe_flush(state)
+    total = load tot_slot+0 as i64
+    iscount = and flags, 2
+    br iscount -> L_EMITC, L_CHKBIN
+L_EMITC:
+    !iscount
+    call @__ts_host_out(state, prefbody, preflen)
+    pc = ne prefcolon, 0
+    br pc -> L_EMITCCOL, L_EMITCNOCOL
+L_EMITCCOL:
+    !pc
+    call @__ts_host_out(state, &TSC_COLON, 1)
+    jmp L_EMITCNUM
+L_EMITCNOCOL:
+    !pc
+    jmp L_EMITCNUM
+L_EMITCNUM:
+    totu = bitcast total as u64
+    call @__ts_host_out_num(state, totu)
+    !totu
+    call @__ts_host_out(state, &TSC_NL, 1)
+    jmp L_RET
+L_CHKBIN:
+    !iscount
+    isbin = load bin_slot+0 as i64
+    binv = ne isbin, 0
+    !isbin
+    br binv -> L_BINCHK, L_RET2
+L_BINCHK:
+    !binv
+    has = sgt total, 0
+    br has -> L_BINMSG, L_RET3
+L_BINMSG:
+    !has
+    call @__ts_host_out_flush(state)
+    w1 = call @write(2, &TSC_BIN_PRE, 12)
+    !w1
+    w2 = call @write(2, &pathbody, pathlen)
+    !w2
+    w3 = call @write(2, &TSC_BIN_POST, 9)
+    !w3
+    jmp L_RET
+L_RET2:
+    !binv
+    jmp L_RET
+L_RET3:
+    !has
+    jmp L_RET
+L_RET:
+    !ranges
+    !results
+    !shared
+    !data
+    !dlen
+    !pathbody
+    !pathlen
+    !pat
+    !prefbody
+    !preflen
+    !prefcolon
+    !flags
+    !state
+    !nw
+    return total
+
+@__ts_host_grep_buf(data: ptr, dlen: u64, pathbody: ptr, pathlen: u64, pat: ptr, prefbody: ptr, preflen: u64, prefcolon: i64, flags: i64, state: ptr) -> i64:
+L_ENTRY:
+    big = uge dlen, 4194304
+    br big -> L_CHKL, L_SERIAL0
+L_CHKL:
+    !big
+    isl = and flags, 8
+    br isl -> L_SERIAL2, L_NW
+L_NW:
+    !isl
+    nw0 = call @__ts_host_threads()
+    nwpos = sgt nw0, 1
+    br nwpos -> L_CAPNW, L_SERIAL3
+L_CAPNW:
+    !nwpos
+    maxnw = udiv dlen, 2097152
+    nw0u = bitcast nw0 as u64
+    !nw0
+    over = ugt nw0u, maxnw
+    br over -> L_USENW2, L_USENW
+L_USENW2:
+    !over
+    !nw0u
+    r = call @__ts_host_grep_buf_par(data, dlen, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags, state, maxnw)
+    !maxnw
+    jmp L_RET
+L_USENW:
+    !over
+    !maxnw
+    r = call @__ts_host_grep_buf_par(data, dlen, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags, state, nw0u)
+    !nw0u
+    jmp L_RET
+L_SERIAL3:
+    !nwpos
+    !nw0
+    jmp L_SERIAL
+L_SERIAL2:
+    !isl
+    jmp L_SERIAL
+L_SERIAL0:
+    !big
+    jmp L_SERIAL
+L_SERIAL:
+    r = call @__ts_host_grep_buf_core(data, dlen, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags, state, 1, -1, 1)
+    jmp L_RET
+L_RET:
+    !data
+    !dlen
+    !pathbody
+    !pathlen
+    !pat
+    !prefbody
+    !preflen
+    !prefcolon
+    !flags
+    !state
+    return r
 
 @__ts_host_grep_fd(fd: i32, pathbody: ptr, pathlen: u64, pat: ptr, prefbody: ptr, preflen: u64, prefcolon: i64, flags: i64, state: ptr, readbuf: ptr, readcap: u64) -> i64:
 L_ENTRY:
@@ -24215,6 +24939,401 @@ L_ENTRY:
     !shared
     return h
 
+@__ts_host_collect(dir: ptr, dfd: i32, dbody: ptr, dlen: u64, arr_slot: ptr, cap_slot: ptr, cnt_slot: ptr) -> void:
+L_ENTRY:
+    jmp L_CCLOOP
+L_CCLOOP:
+    ent = call @readdir(dir)
+    enull = eq ent, 0
+    br enull -> L_CCDONE, L_CCBODY
+L_CCBODY:
+    !enull
+    name = ptr_add ent, 19
+    c0 = load name+0 as u8
+    isdot = eq c0, 46
+    !c0
+    br isdot -> L_CDOTCHK, L_CNOTDOT
+L_CDOTCHK:
+    !isdot
+    p1 = ptr_add name, 1
+    c1 = load p1+0 as u8
+    !p1
+    isend = eq c1, 0
+    br isend -> L_CSKIPDOT, L_CDOT2
+L_CDOT2:
+    !isend
+    isdot2 = eq c1, 46
+    !c1
+    br isdot2 -> L_CDOTCHK2, L_CNOTDOT2
+L_CDOTCHK2:
+    !isdot2
+    p2 = ptr_add name, 2
+    c2 = load p2+0 as u8
+    !p2
+    isend2 = eq c2, 0
+    !c2
+    br isend2 -> L_CSKIPDOT2, L_CNOTDOT3
+L_CSKIPDOT:
+    !isend
+    !c1
+    !name
+    !ent
+    jmp L_CCLOOP
+L_CSKIPDOT2:
+    !isend2
+    !name
+    !ent
+    jmp L_CCLOOP
+L_CNOTDOT:
+    !isdot
+    jmp L_CENTRYGO
+L_CNOTDOT2:
+    !isdot2
+    jmp L_CENTRYGO
+L_CNOTDOT3:
+    !isend2
+    jmp L_CENTRYGO
+L_CENTRYGO:
+    nlen = call @strlen(&name)
+    dt8 = load ent+18 as u8
+    dt = zext dt8 as u64
+    !dt8
+    kind_slot = stack_alloc 8
+    isdir = eq dt, 4
+    br isdir -> L_CSETDIR, L_CCHKREG
+L_CSETDIR:
+    !isdir
+    store kind_slot+0, 2 as u64
+    jmp L_CKIND
+L_CCHKREG:
+    !isdir
+    isreg = eq dt, 8
+    br isreg -> L_CSETREG, L_CCHKUNK
+L_CSETREG:
+    !isreg
+    store kind_slot+0, 1 as u64
+    jmp L_CKIND
+L_CCHKUNK:
+    !isreg
+    isunk = eq dt, 0
+    br isunk -> L_CSTATUNK, L_CSETSKIP
+L_CSETSKIP:
+    !isunk
+    store kind_slot+0, 0 as u64
+    jmp L_CKIND
+L_CSTATUNK:
+    !isunk
+    statbuf = stack_alloc 144
+    st = call @fstatat(dfd, &name, &statbuf, 256)
+    okst = eq st, 0
+    !st
+    br okst -> L_CSTATOK, L_CSTATBAD
+L_CSTATBAD:
+    !okst
+    store kind_slot+0, 0 as u64
+    jmp L_CKIND
+L_CSTATOK:
+    !okst
+    mode32 = load statbuf+24 as u32
+    modev = zext mode32 as u64
+    !mode32
+    fmt = and modev, 61440
+    !modev
+    fdir = eq fmt, 16384
+    br fdir -> L_CSETDIR2, L_CCHKFREG
+L_CSETDIR2:
+    !fdir
+    !fmt
+    store kind_slot+0, 2 as u64
+    jmp L_CKIND
+L_CCHKFREG:
+    !fdir
+    freg = eq fmt, 32768
+    !fmt
+    br freg -> L_CSETREG2, L_CSETSKIP2
+L_CSETREG2:
+    !freg
+    store kind_slot+0, 1 as u64
+    jmp L_CKIND
+L_CSETSKIP2:
+    !freg
+    store kind_slot+0, 0 as u64
+    jmp L_CKIND
+L_CKIND:
+    !dt
+    kind = load kind_slot+0 as u64
+    kzero = eq kind, 0
+    br kzero -> L_CSKIPENT, L_CSHARD
+L_CSKIPENT:
+    !kzero
+    !kind
+    !name
+    !nlen
+    !ent
+    jmp L_CCLOOP
+L_CSHARD:
+    !kzero
+    lastpos = sub dlen, 1
+    lp = ptr_add dbody, lastpos
+    !lastpos
+    lastch = load lp+0 as u8
+    !lp
+    hasslash = eq lastch, 47
+    !lastch
+    br hasslash -> L_CNOSLASH, L_CSLASH
+L_CSLASH:
+    !hasslash
+    slen = add dlen, nlen
+    slen2 = add slen, 1
+    !slen
+    jmp L_CALLOC
+L_CNOSLASH:
+    !hasslash
+    slen2 = add dlen, nlen
+    jmp L_CALLOC
+L_CALLOC:
+    asz = add slen2, 17
+    shard = alloc asz
+    !asz
+    store shard+0, kind as u64
+    !kind
+    store shard+8, slen2 as u64
+    sbody = ptr_add shard, 16
+    cp2 = call @memcpy(&sbody, &dbody, dlen)
+    !cp2
+    wpos_slot = stack_alloc 8
+    store wpos_slot+0, dlen as u64
+    needslash = ugt slen2, dlen
+    br needslash -> L_CCHKSLASH, L_CCOPYNAME0
+L_CCHKSLASH:
+    !needslash
+    extra = sub slen2, dlen
+    hassep = ugt extra, nlen
+    !extra
+    br hassep -> L_CADDSEP, L_CCOPYNAME1
+L_CADDSEP:
+    !hassep
+    spp = ptr_add sbody, dlen
+    slash8 = trunc 47 as u8
+    store spp+0, slash8 as u8
+    !slash8
+    !spp
+    wpos1 = add dlen, 1
+    store wpos_slot+0, wpos1 as u64
+    !wpos1
+    jmp L_CCOPYNAME
+L_CCOPYNAME0:
+    !needslash
+    jmp L_CCOPYNAME
+L_CCOPYNAME1:
+    !hassep
+    jmp L_CCOPYNAME
+L_CCOPYNAME:
+    wpos = load wpos_slot+0 as u64
+    dst = ptr_add sbody, wpos
+    !wpos
+    cp3 = call @memcpy(&dst, &name, nlen)
+    !cp3
+    !dst
+    !name
+    !nlen
+    !ent
+    endp2 = ptr_add sbody, slen2
+    z82 = trunc 0 as u8
+    store endp2+0, z82 as u8
+    !z82
+    !endp2
+    !sbody
+    !slen2
+    cnt = load cnt_slot+0 as u64
+    cap = load cap_slot+0 as u64
+    full = uge cnt, cap
+    br full -> L_CGROW, L_CSTORE
+L_CGROW:
+    ncap = mul cap, 2
+    nbytes = mul ncap, 8
+    narr = alloc nbytes
+    !nbytes
+    store cap_slot+0, ncap as u64
+    !ncap
+    !cap
+    oarr = load arr_slot+0 as ptr
+    bytes = mul cnt, 8
+    cp4 = call @memcpy(&narr, &oarr, bytes)
+    !cp4
+    !bytes
+    !oarr
+    store arr_slot+0, narr as ptr
+    !narr
+    jmp L_CSTORE
+L_CSTORE:
+    !full
+    !cap
+    arr = load arr_slot+0 as ptr
+    off = mul cnt, 8
+    slotp = ptr_add arr, off
+    !off
+    store slotp+0, shard as ptr
+    !slotp
+    !arr
+    !shard
+    ncnt = add cnt, 1
+    store cnt_slot+0, ncnt as u64
+    !ncnt
+    !cnt
+    jmp L_CCLOOP
+L_CCDONE:
+    !enull
+    !ent
+    !dir
+    !dfd
+    !dbody
+    !dlen
+    !arr_slot
+    !cap_slot
+    !cnt_slot
+    return
+
+
+@__ts_host_shard_push(arr_slot: ptr, cap_slot: ptr, cnt_slot: ptr, shard: ptr) -> void:
+L_ENTRY:
+    cnt = load cnt_slot+0 as u64
+    cap = load cap_slot+0 as u64
+    full = uge cnt, cap
+    br full -> L_GROW, L_STORE
+L_GROW:
+    ncap = mul cap, 2
+    nbytes = mul ncap, 8
+    narr = alloc nbytes
+    !nbytes
+    store cap_slot+0, ncap as u64
+    !ncap
+    !cap
+    oarr = load arr_slot+0 as ptr
+    bytes = mul cnt, 8
+    cp = call @memcpy(&narr, &oarr, bytes)
+    !cp
+    !bytes
+    !oarr
+    store arr_slot+0, narr as ptr
+    !narr
+    jmp L_STORE
+L_STORE:
+    !full
+    !cap
+    arr = load arr_slot+0 as ptr
+    off = mul cnt, 8
+    slotp = ptr_add arr, off
+    !off
+    store slotp+0, shard as ptr
+    !slotp
+    !arr
+    !shard
+    ncnt = add cnt, 1
+    store cnt_slot+0, ncnt as u64
+    !ncnt
+    !cnt
+    !arr_slot
+    !cap_slot
+    !cnt_slot
+    return
+
+
+@__ts_host_expand(arr_slot: ptr, cap_slot: ptr, cnt_slot: ptr, count0: u64) -> void:
+L_ENTRY:
+    narr_slot = stack_alloc 8
+    narr0 = alloc 512
+    store narr_slot+0, narr0 as ptr
+    !narr0
+    ncap_slot = stack_alloc 8
+    store ncap_slot+0, 64 as u64
+    ncnt_slot = stack_alloc 8
+    store ncnt_slot+0, 0 as u64
+    xi_slot = stack_alloc 8
+    store xi_slot+0, 0 as u64
+    jmp L_XLOOP
+L_XLOOP:
+    xi = load xi_slot+0 as u64
+    xmore = ult xi, count0
+    br xmore -> L_XBODY, L_XDONE
+L_XBODY:
+    !xmore
+    xarr = load arr_slot+0 as ptr
+    xoff = mul xi, 8
+    xsp = ptr_add xarr, xoff
+    !xoff
+    xshard = load xsp+0 as ptr
+    !xsp
+    !xarr
+    xkind = load xshard+0 as u64
+    xisdir = eq xkind, 2
+    !xkind
+    br xisdir -> L_XDIRCHK, L_XKEEP0
+L_XDIRCHK:
+    !xisdir
+    ncnt0 = load ncnt_slot+0 as u64
+    xcapok = ult ncnt0, 4096
+    !ncnt0
+    br xcapok -> L_XDIR, L_XKEEP2
+L_XDIR:
+    !xcapok
+    xslen = load xshard+8 as u64
+    xsbody = ptr_add xshard, 16
+    xdir = call @opendir(&xsbody)
+    xnull = eq xdir, 0
+    br xnull -> L_XDIRERR, L_XDIRGO
+L_XDIRERR:
+    !xnull
+    !xdir
+    !xslen
+    !xsbody
+    jmp L_XKEEPGO
+L_XDIRGO:
+    !xnull
+    xdfd = call @dirfd(xdir)
+    call @__ts_host_collect(xdir, xdfd, xsbody, xslen, narr_slot, ncap_slot, ncnt_slot)
+    !xsbody
+    !xslen
+    xcd = call @closedir(xdir)
+    !xcd
+    !xdir
+    !xdfd
+    !xshard
+    jmp L_XNEXT
+L_XKEEP0:
+    !xisdir
+    jmp L_XKEEPGO
+L_XKEEP2:
+    !xcapok
+    jmp L_XKEEPGO
+L_XKEEPGO:
+    call @__ts_host_shard_push(narr_slot, ncap_slot, ncnt_slot, xshard)
+    jmp L_XNEXT
+L_XNEXT:
+    nxi = add xi, 1
+    store xi_slot+0, nxi as u64
+    !nxi
+    !xi
+    jmp L_XLOOP
+L_XDONE:
+    !xmore
+    !xi
+    ncnt1 = load ncnt_slot+0 as u64
+    store cnt_slot+0, ncnt1 as u64
+    !ncnt1
+    narr1 = load narr_slot+0 as ptr
+    store arr_slot+0, narr1 as ptr
+    !narr1
+    ncap1 = load ncap_slot+0 as u64
+    store cap_slot+0, ncap1 as u64
+    !ncap1
+    !arr_slot
+    !cap_slot
+    !cnt_slot
+    !count0
+    return
+
+
 @__ts_host_walk(path: ptr, display: ptr, pat: ptr, flags: i64, mode: i64) -> i64:
 L_ENTRY:
     dlen = load display+0 as u64
@@ -24271,257 +25390,52 @@ L_OPEN:
     store cap_slot+0, 64 as u64
     cnt_slot = stack_alloc 8
     store cnt_slot+0, 0 as u64
-    jmp L_CLOOP
-L_CLOOP:
-    ent = call @readdir(dir)
-    enull = eq ent, 0
-    br enull -> L_CDONE, L_CBODY
-L_CBODY:
-    !enull
-    name = ptr_add ent, 19
-    c0 = load name+0 as u8
-    isdot = eq c0, 46
-    !c0
-    br isdot -> L_DOTCHK, L_NOTDOT
-L_DOTCHK:
-    !isdot
-    p1 = ptr_add name, 1
-    c1 = load p1+0 as u8
-    !p1
-    isend = eq c1, 0
-    br isend -> L_SKIPDOT, L_DOT2
-L_DOT2:
-    !isend
-    isdot2 = eq c1, 46
-    !c1
-    br isdot2 -> L_DOTCHK2, L_NOTDOT2
-L_DOTCHK2:
-    !isdot2
-    p2 = ptr_add name, 2
-    c2 = load p2+0 as u8
-    !p2
-    isend2 = eq c2, 0
-    !c2
-    br isend2 -> L_SKIPDOT2, L_NOTDOT3
-L_SKIPDOT:
-    !isend
-    !c1
-    !name
-    !ent
-    jmp L_CLOOP
-L_SKIPDOT2:
-    !isend2
-    !name
-    !ent
-    jmp L_CLOOP
-L_NOTDOT:
-    !isdot
-    jmp L_ENTRYGO
-L_NOTDOT2:
-    !isdot2
-    jmp L_ENTRYGO
-L_NOTDOT3:
-    !isend2
-    jmp L_ENTRYGO
-L_ENTRYGO:
-    nlen = call @strlen(&name)
-    dt8 = load ent+18 as u8
-    dt = zext dt8 as u64
-    !dt8
-    kind_slot = stack_alloc 8
-    isdir = eq dt, 4
-    br isdir -> L_SETDIR, L_CHKREG
-L_SETDIR:
-    !isdir
-    store kind_slot+0, 2 as u64
-    jmp L_KIND
-L_CHKREG:
-    !isdir
-    isreg = eq dt, 8
-    br isreg -> L_SETREG, L_CHKUNK
-L_SETREG:
-    !isreg
-    store kind_slot+0, 1 as u64
-    jmp L_KIND
-L_CHKUNK:
-    !isreg
-    isunk = eq dt, 0
-    br isunk -> L_STATUNK, L_SETSKIP
-L_SETSKIP:
-    !isunk
-    store kind_slot+0, 0 as u64
-    jmp L_KIND
-L_STATUNK:
-    !isunk
-    statbuf = stack_alloc 144
-    st = call @fstatat(dfd, &name, &statbuf, 256)
-    okst = eq st, 0
-    !st
-    br okst -> L_STATOK, L_STATBAD
-L_STATBAD:
-    !okst
-    store kind_slot+0, 0 as u64
-    jmp L_KIND
-L_STATOK:
-    !okst
-    mode32 = load statbuf+24 as u32
-    modev = zext mode32 as u64
-    !mode32
-    fmt = and modev, 61440
-    !modev
-    fdir = eq fmt, 16384
-    br fdir -> L_SETDIR2, L_CHKFREG
-L_SETDIR2:
-    !fdir
-    !fmt
-    store kind_slot+0, 2 as u64
-    jmp L_KIND
-L_CHKFREG:
-    !fdir
-    freg = eq fmt, 32768
-    !fmt
-    br freg -> L_SETREG2, L_SETSKIP2
-L_SETREG2:
-    !freg
-    store kind_slot+0, 1 as u64
-    jmp L_KIND
-L_SETSKIP2:
-    !freg
-    store kind_slot+0, 0 as u64
-    jmp L_KIND
-L_KIND:
-    !dt
-    kind = load kind_slot+0 as u64
-    kzero = eq kind, 0
-    br kzero -> L_SKIPENT, L_SHARD
-L_SKIPENT:
-    !kzero
-    !kind
-    !name
-    !nlen
-    !ent
-    jmp L_CLOOP
-L_SHARD:
-    !kzero
-    dbody = ptr_add display, 8
-    lastpos = sub dlen, 1
-    lp = ptr_add dbody, lastpos
-    !lastpos
-    lastch = load lp+0 as u8
-    !lp
-    hasslash = eq lastch, 47
-    !lastch
-    br hasslash -> L_NOSLASH, L_SLASH
-L_SLASH:
-    !hasslash
-    slen = add dlen, nlen
-    slen2 = add slen, 1
-    !slen
-    jmp L_ALLOC
-L_NOSLASH:
-    !hasslash
-    slen2 = add dlen, nlen
-    jmp L_ALLOC
-L_ALLOC:
-    asz = add slen2, 17
-    shard = alloc asz
-    !asz
-    store shard+0, kind as u64
-    !kind
-    store shard+8, slen2 as u64
-    sbody = ptr_add shard, 16
-    cp2 = call @memcpy(&sbody, &dbody, dlen)
-    !cp2
-    !dbody
-    wpos_slot = stack_alloc 8
-    store wpos_slot+0, dlen as u64
-    needslash = ugt slen2, dlen
-    br needslash -> L_CHKSLASH, L_COPYNAME0
-L_CHKSLASH:
-    !needslash
-    extra = sub slen2, dlen
-    hassep = ugt extra, nlen
-    !extra
-    br hassep -> L_ADDSEP, L_COPYNAME1
-L_ADDSEP:
-    !hassep
-    spp = ptr_add sbody, dlen
-    slash8 = trunc 47 as u8
-    store spp+0, slash8 as u8
-    !slash8
-    !spp
-    wpos1 = add dlen, 1
-    store wpos_slot+0, wpos1 as u64
-    !wpos1
-    jmp L_COPYNAME
-L_COPYNAME0:
-    !needslash
-    jmp L_COPYNAME
-L_COPYNAME1:
-    !hassep
-    jmp L_COPYNAME
-L_COPYNAME:
-    wpos = load wpos_slot+0 as u64
-    dst = ptr_add sbody, wpos
-    !wpos
-    cp3 = call @memcpy(&dst, &name, nlen)
-    !cp3
-    !dst
-    !name
-    !nlen
-    !ent
-    endp2 = ptr_add sbody, slen2
-    z82 = trunc 0 as u8
-    store endp2+0, z82 as u8
-    !z82
-    !endp2
-    !sbody
-    !slen2
-    cnt = load cnt_slot+0 as u64
-    cap = load cap_slot+0 as u64
-    full = uge cnt, cap
-    br full -> L_GROW, L_STORE
-L_GROW:
-    ncap = mul cap, 2
-    nbytes = mul ncap, 8
-    narr = alloc nbytes
-    !nbytes
-    store cap_slot+0, ncap as u64
-    !ncap
-    !cap
-    oarr = load arr_slot+0 as ptr
-    bytes = mul cnt, 8
-    cp4 = call @memcpy(&narr, &oarr, bytes)
-    !cp4
-    !bytes
-    !oarr
-    store arr_slot+0, narr as ptr
-    !narr
-    jmp L_STORE
-L_STORE:
-    !full
-    !cap
-    arr = load arr_slot+0 as ptr
-    off = mul cnt, 8
-    slotp = ptr_add arr, off
-    !off
-    store slotp+0, shard as ptr
-    !slotp
-    !arr
-    !shard
-    ncnt = add cnt, 1
-    store cnt_slot+0, ncnt as u64
-    !ncnt
-    !cnt
-    jmp L_CLOOP
-L_CDONE:
-    !enull
-    !ent
+    dbody0 = ptr_add display, 8
+    call @__ts_host_collect(dir, dfd, dbody0, dlen, arr_slot, cap_slot, cnt_slot)
+    !dbody0
     cd = call @closedir(dir)
     !cd
     !dir
     !dfd
     !dlen
+    count0 = load cnt_slot+0 as u64
+    isgrep = eq mode, 0
+    br isgrep -> L_EXPCHK, L_NOEXP
+L_EXPCHK:
+    !isgrep
+    small = ult count0, 96
+    br small -> L_EXPCHK2, L_NOEXP2
+L_EXPCHK2:
+    !small
+    nonzero = ugt count0, 0
+    br nonzero -> L_EXPCHK3, L_NOEXP3
+L_EXPCHK3:
+    !nonzero
+    nthr = call @__ts_host_threads()
+    thrpos = sgt nthr, 1
+    !nthr
+    br thrpos -> L_EXPAND, L_NOEXP4
+L_NOEXP:
+    !isgrep
+    jmp L_NOEXPGO
+L_NOEXP2:
+    !small
+    jmp L_NOEXPGO
+L_NOEXP3:
+    !nonzero
+    jmp L_NOEXPGO
+L_NOEXP4:
+    !thrpos
+    jmp L_NOEXPGO
+L_NOEXPGO:
+    !count0
+    jmp L_COUNTGO
+L_EXPAND:
+    !thrpos
+    call @__ts_host_expand(arr_slot, cap_slot, cnt_slot, count0)
+    !count0
+    jmp L_COUNTGO
+L_COUNTGO:
     count = load cnt_slot+0 as u64
     iszero = eq count, 0
     br iszero -> L_EMPTY, L_SHARED
@@ -24571,16 +25485,7 @@ L_MANYCHK2:
     br many -> L_NCPU, L_SPAWN1
 L_NCPU:
     !many
-    ncpu = call @sysconf(84)
-    big = sgt ncpu, 8
-    br big -> L_CAP8, L_CHKCPU
-L_CAP8:
-    !big
-    !ncpu
-    store nw_slot+0, 8 as u64
-    jmp L_SPAWN
-L_CHKCPU:
-    !big
+    ncpu = call @__ts_host_threads()
     pos = sgt ncpu, 1
     br pos -> L_SETCPU, L_SPAWN0
 L_SETCPU:

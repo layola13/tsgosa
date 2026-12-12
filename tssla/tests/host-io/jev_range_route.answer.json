@@ -1,0 +1,19 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "A_two_phase",
+      "confidence": 0.94,
+      "probabilities": {
+        "A_two_phase": 0.96,
+        "B_one_phase_discard": 0.02,
+        "C_collect_all": 0.02
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 729,
+    "output_tokens": 48
+  }
+}
