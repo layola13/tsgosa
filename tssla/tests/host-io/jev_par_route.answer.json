@@ -1,0 +1,19 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "A_top_shard",
+      "confidence": 0.83,
+      "probabilities": {
+        "A_top_shard": 0.89,
+        "B_collect_all_files": 0.03,
+        "C_dir_work_stealing": 0.08
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 663,
+    "output_tokens": 52
+  }
+}

@@ -1,21 +1,19 @@
-# sagrep-tsa low-hit + parallel-walk gap hotspots (2026-12-12, muse DM 49389)
+# sagrep parallel walk hotspots (muse DM 49437)
 
-Baseline bench15: 100MB low (125 hits) 52.5ms vs rg 35.0 = 1.50x; 5000/-r 1.65x (rg-j8), --files 0.80x.
-Fresh box spot (load ~4, pipe sink): sagrep-opt 60.9ms, rg 40.1, grep 30.5.
+Baseline bench15 (sagrep-low): 5000/-r 46.1ms 1.81x vs rg-j8 (beats rg-j1/grep;
+余差 = rg 8 线程并行), sci/-r 17.6ms 1.21x, sci/-l 12.7ms 1.13x,
+sci/--files 6.2ms 0.91x. Single-file grids (low/high/-c/-i) unaffected by walk.
 
-C microbench on same 100MB corpus (mmap):
-- memchr NUL full scan: 14.2ms
-- glibc memmem loop (125 hits): 27.6ms (3.6GB/s, Two-Way; rg Teddy SIMD is faster)
-- memchr rare byte 'z' + memcmp verify: 12.3-13.4ms
-- memchr 'n' + verify: 30ms ('n' frequent in lorem); memchr 'e' count alone 48ms (6.25M candidates)
-- SWAR u64 fused NUL|'z' in C: 24.6-25.3ms (SA loop would be slower; no SIMD intrinsics in prelude)
-- fresh mmap + memchr-nul + memmem: 43-48ms; +MAP_POPULATE: 34.8-36.8; madvise SEQUENTIAL|WILLNEED: 37.6-39.7
-- fresh mmap MAP_POPULATE + memchr-nul + memchr-'z': 24.1ms
+Corpus shape: 5000 = 100 top dirs x 50 files; sci/src = 27 top dirs + ~46 top
+files, 73 top entries. Box nproc=8. Top-level sharding gives 100/73 shards,
+enough for 8 workers with atomic/mutex counter load balancing; deeper
+imbalance (one huge subtree) remains a registered risk.
 
-Ranked:
-1. Two full passes: NUL memchr (14ms) + memmem (28ms). Late-NUL semantics (verify late-nul/large-binary) forbid dropping the NUL pass when a match exists; no-match files could skip it but low cell has hits.
-2. memmem itself is the slow search (vs memchr SIMD 12ms). Rare-byte memchr (static freq table picks least-frequent pattern byte) + memcmp verify halves search; candidate-explosion guard needed (pattern of common bytes, e.g. 'the': fallback to memmem after density threshold).
-3. Page faults on fresh mmap: MAP_POPULATE saves ~8ms on 100MB; skip populate for -l (early exit).
-4. Parallel walk gap: 5000/-r remaining 1.65x is rg-j8 parallelism (sagrep already beats rg-j1 61.1 and grep 48.4). Translator has no thread/fn-ptr surface; prelude is raw SA with @extern libc — probe whether SA can take a function address for pthread_create, and whether SA runtime (arena/alloc, task carriers) is thread-safe for concurrent grep_buf on separate state.
+Probe PASS (sagrep-low): vtable const + ffi_wrapper assume_safe +
+pthread_spawn/sa_pthread_join in HOST_PRELUDE, no translator surface.
 
-Route candidates: A) rare-byte memchr exact find + density fallback + MAP_POPULATE (not -l); B) A + defer NUL scan until first hit (helps no-hit large files, not low cell); C) SWAR fused loop in SA; D) parallel walk via pthread probe first, implement only if probe passes.
+Risks: SA alloc thread-safety under concurrent grep_fd grow / walk_slow
+fallback; per-worker disp/state/readbuf required; output order unspecified
+(verify compares -r/--files sorted; rg -r order also unspecified); binary-file
+stderr writes may interleave; error/match totals must sum per worker with the
+-1e9-per-error encoding preserved.
