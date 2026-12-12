@@ -1,0 +1,263 @@
+@__ts_host_line_match(line: ptr, llen: u64, pat: ptr, plen: u64, icase: i64) -> i64:
+L_ENTRY:
+    res_slot = stack_alloc 8
+    store res_slot+0, 0 as i64
+    empty = eq plen, 0
+    br empty -> L_YES, L_GO
+L_YES:
+    !empty
+    store res_slot+0, 1 as i64
+    jmp L_RET0
+L_GO:
+    !empty
+    toolong = ugt plen, llen
+    br toolong -> L_NO, L_SCAN2
+L_NO:
+    !toolong
+    jmp L_RET0
+L_SCAN2:
+    !toolong
+    last = sub llen, plen
+    pos_slot = stack_alloc 8
+    store pos_slot+0, 0 as u64
+    jmp L_MLOOP
+L_MLOOP:
+    pos = load pos_slot+0 as u64
+    within = ule pos, last
+    br within -> L_FIND, L_RET2
+L_RET2:
+    !within
+    !pos
+    !last
+    jmp L_RET
+L_FIND:
+    !within
+    rem = sub llen, pos
+    startp = ptr_add line, pos
+    fb = load pat+0 as u8
+    fb32 = zext fb as i32
+    hitp = call @memchr(&startp, fb32, rem)
+    !fb32
+    isic = ne icase, 0
+    br isic -> L_FIND2, L_GOTCHK
+L_FIND2:
+    fbf = call @__ts_host_fold(fb)
+    islow = uge fbf, 97
+    br islow -> L_UPCHK, L_GOTCHK2
+L_UPCHK:
+    !islow
+    islow2 = ule fbf, 122
+    br islow2 -> L_UP, L_GOTCHK3
+L_UP:
+    !islow2
+    upb = sub fbf, 32
+    up32 = zext upb as i32
+    !upb
+    hitp2 = call @memchr(&startp, up32, rem)
+    !up32
+    has2 = ne hitp2, 0
+    br has2 -> L_PICK, L_GOTCHK4
+L_PICK:
+    !has2
+    has1 = ne hitp, 0
+    br has1 -> L_CMPHIT, L_USE2
+L_USE2:
+    !has1
+    store pos_slot+0, 0 as u64
+    off2 = sub hitp2, startp
+    npos2 = add pos, off2
+    !off2
+    store pos_slot+0, npos2 as u64
+    !npos2
+    !hitp
+    !hitp2
+    !fbf
+    !fb
+    !rem
+    !startp
+    !pos
+    jmp L_MCHK
+L_CMPHIT:
+    !has1
+    earlier = ult hitp2, hitp
+    br earlier -> L_USE2B, L_USE1
+L_USE2B:
+    !earlier
+    off3 = sub hitp2, startp
+    npos3 = add pos, off3
+    !off3
+    store pos_slot+0, npos3 as u64
+    !npos3
+    !hitp
+    !hitp2
+    !fbf
+    !fb
+    !rem
+    !startp
+    !pos
+    jmp L_MCHK
+L_USE1:
+    !earlier
+    off4 = sub hitp, startp
+    npos4 = add pos, off4
+    !off4
+    store pos_slot+0, npos4 as u64
+    !npos4
+    !hitp
+    !hitp2
+    !fbf
+    !fb
+    !rem
+    !startp
+    !pos
+    jmp L_MCHK
+L_GOTCHK4:
+    !has2
+    !hitp2
+    jmp L_GOTCHK5
+L_GOTCHK3:
+    !islow2
+    jmp L_GOTCHK5
+L_GOTCHK2:
+    !islow
+    jmp L_GOTCHK5
+L_GOTCHK5:
+    !fbf
+    jmp L_GOTCHK
+L_GOTCHK:
+    !isic
+    found = ne hitp, 0
+    br found -> L_GOT, L_RET3
+L_RET3:
+    !found
+    !hitp
+    !fb
+    !rem
+    !startp
+    !pos
+    !last
+    jmp L_RET
+L_GOT:
+    !found
+    off = sub hitp, startp
+    !hitp
+    npos = add pos, off
+    !off
+    store pos_slot+0, npos as u64
+    !npos
+    !fb
+    !rem
+    !startp
+    !pos
+    jmp L_MCHK
+L_MCHK:
+    mpos = load pos_slot+0 as u64
+    mwithin = ule mpos, last
+    br mwithin -> L_TRY, L_RET4
+L_RET4:
+    !mwithin
+    !mpos
+    !last
+    jmp L_RET
+L_TRY:
+    !mwithin
+    cand = ptr_add line, mpos
+    isic2 = ne icase, 0
+    br isic2 -> L_ICMP, L_CMP
+L_CMP:
+    !isic2
+    mc = call @memcmp(&cand, &pat, plen)
+    !cand
+    eq0 = eq mc, 0
+    !mc
+    br eq0 -> L_HIT, L_ADV
+L_ICMP:
+    !isic2
+    j_slot = stack_alloc 8
+    store j_slot+0, 0 as u64
+    ok_slot = stack_alloc 8
+    store ok_slot+0, 1 as i64
+    jmp L_JLOOP
+L_JLOOP:
+    j = load j_slot+0 as u64
+    jmore = ult j, plen
+    br jmore -> L_JBODY, L_JDONE
+L_JBODY:
+    !jmore
+    cp1 = ptr_add cand, j
+    cb = load cp1+0 as u8
+    !cp1
+    pp1 = ptr_add pat, j
+    pb = load pp1+0 as u8
+    !pp1
+    cf = call @__ts_host_fold(cb)
+    pf = call @__ts_host_fold(pb)
+    same = eq cf, pf
+    !cf
+    !pf
+    br same -> L_JNEXT, L_JFAIL
+L_JNEXT:
+    !same
+    nj = add j, 1
+    store j_slot+0, nj as u64
+    !nj
+    !j
+    jmp L_JLOOP
+L_JFAIL:
+    !same
+    store ok_slot+0, 0 as i64
+    !j
+    jmp L_JDONE2
+L_JDONE:
+    !jmore
+    !j
+    jmp L_JDONE2
+L_JDONE2:
+    !cand
+    okv = load ok_slot+0 as i64
+    isok = ne okv, 0
+    !okv
+    br isok -> L_HIT2, L_ADV2
+L_HIT:
+    !eq0
+    !mpos
+    !last
+    store res_slot+0, 1 as i64
+    jmp L_RET
+L_HIT2:
+    !isok
+    !mpos
+    !last
+    store res_slot+0, 1 as i64
+    jmp L_RET
+L_ADV:
+    !eq0
+    np = add mpos, 1
+    store pos_slot+0, np as u64
+    !np
+    !mpos
+    jmp L_MLOOP
+L_ADV2:
+    !isok
+    np2 = add mpos, 1
+    store pos_slot+0, np2 as u64
+    !np2
+    !mpos
+    jmp L_MLOOP
+L_RET0:
+    !line
+    !llen
+    !pat
+    !plen
+    !icase
+    r0 = load res_slot+0 as i64
+    return r0
+L_RET:
+    !line
+    !llen
+    !pat
+    !plen
+    !icase
+    r = load res_slot+0 as i64
+    return r
+

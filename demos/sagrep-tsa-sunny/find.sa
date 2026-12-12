@@ -1,0 +1,265 @@
+@__ts_host_find(data: ptr, dlen: u64, from: u64, pat: ptr, plen: u64, icase: i64) -> i64:
+L_ENTRY:
+    pos_slot = stack_alloc 8
+    store pos_slot+0, from as u64
+    !from
+    jmp L_FLOOP
+L_FLOOP:
+    pos = load pos_slot+0 as u64
+    rem = sub dlen, pos
+    enough = uge rem, plen
+    br enough -> L_FFIND, L_FNONE
+L_FNONE:
+    !enough
+    !rem
+    !pos
+    !data
+    !dlen
+    !pat
+    !plen
+    !icase
+    return -1
+L_FFIND:
+    !enough
+    startp = ptr_add data, pos
+    fb = load pat+0 as u8
+    fb32 = zext fb as i32
+    hitp = call @memchr(&startp, fb32, rem)
+    !fb32
+    isic = ne icase, 0
+    br isic -> L_FIC, L_FCHK
+L_FIC:
+    fbf = call @__ts_host_fold(fb)
+    islow = uge fbf, 97
+    br islow -> L_FUPCHK, L_FCHK2
+L_FUPCHK:
+    !islow
+    islow2 = ule fbf, 122
+    br islow2 -> L_FALT, L_FCHK3
+L_FALT:
+    !islow2
+    samecase = eq fb, fbf
+    br samecase -> L_FALTUP, L_FALTLOW
+L_FALTUP:
+    !samecase
+    altb = sub fbf, 32
+    jmp L_FALTGO
+L_FALTLOW:
+    !samecase
+    altb = add fbf, 0
+    jmp L_FALTGO
+L_FALTGO:
+    alt32 = zext altb as i32
+    !altb
+    hitp2 = call @memchr(&startp, alt32, rem)
+    !alt32
+    has2 = ne hitp2, 0
+    br has2 -> L_FPICK, L_FCHK4
+L_FPICK:
+    !has2
+    has1 = ne hitp, 0
+    br has1 -> L_FCMP, L_FUSE2
+L_FUSE2:
+    !has1
+    off = sub hitp2, startp
+    npos = add pos, off
+    !off
+    store pos_slot+0, npos as u64
+    !npos
+    !hitp
+    !hitp2
+    !fbf
+    !fb
+    !rem
+    !startp
+    !pos
+    !isic
+    jmp L_FTRY
+L_FCMP:
+    !has1
+    earlier = ult hitp2, hitp
+    br earlier -> L_FUSE2B, L_FUSE1
+L_FUSE2B:
+    !earlier
+    off2 = sub hitp2, startp
+    npos2 = add pos, off2
+    !off2
+    store pos_slot+0, npos2 as u64
+    !npos2
+    !hitp
+    !hitp2
+    !fbf
+    !fb
+    !rem
+    !startp
+    !pos
+    !isic
+    jmp L_FTRY
+L_FUSE1:
+    !earlier
+    off3 = sub hitp, startp
+    npos3 = add pos, off3
+    !off3
+    store pos_slot+0, npos3 as u64
+    !npos3
+    !hitp
+    !hitp2
+    !fbf
+    !fb
+    !rem
+    !startp
+    !pos
+    !isic
+    jmp L_FTRY
+L_FCHK4:
+    !has2
+    !hitp2
+    jmp L_FCHK5
+L_FCHK3:
+    !islow2
+    jmp L_FCHK5
+L_FCHK2:
+    !islow
+    jmp L_FCHK5
+L_FCHK5:
+    !fbf
+    jmp L_FCHK
+L_FCHK:
+    !isic
+    found = ne hitp, 0
+    br found -> L_FGOT, L_FNONE2
+L_FNONE2:
+    !found
+    !hitp
+    !fb
+    !rem
+    !startp
+    !pos
+    !data
+    !dlen
+    !pat
+    !plen
+    !icase
+    return -1
+L_FGOT:
+    !found
+    off4 = sub hitp, startp
+    !hitp
+    npos4 = add pos, off4
+    !off4
+    store pos_slot+0, npos4 as u64
+    !npos4
+    !fb
+    !rem
+    !startp
+    !pos
+    jmp L_FTRY
+L_FTRY:
+    tpos = load pos_slot+0 as u64
+    trem = sub dlen, tpos
+    enough2 = uge trem, plen
+    !trem
+    br enough2 -> L_FCMP2, L_FNONE3
+L_FNONE3:
+    !enough2
+    !tpos
+    !data
+    !dlen
+    !pat
+    !plen
+    !icase
+    return -1
+L_FCMP2:
+    !enough2
+    cand = ptr_add data, tpos
+    isic2 = ne icase, 0
+    br isic2 -> L_FICMP, L_FMEMCMP
+L_FMEMCMP:
+    !isic2
+    mc = call @memcmp(&cand, &pat, plen)
+    !cand
+    eq0 = eq mc, 0
+    !mc
+    br eq0 -> L_FHIT, L_FADV
+L_FICMP:
+    !isic2
+    j_slot = stack_alloc 8
+    store j_slot+0, 0 as u64
+    ok_slot = stack_alloc 8
+    store ok_slot+0, 1 as i64
+    jmp L_FJLOOP
+L_FJLOOP:
+    j = load j_slot+0 as u64
+    jmore = ult j, plen
+    br jmore -> L_FJBODY, L_FJDONE
+L_FJBODY:
+    !jmore
+    cp1 = ptr_add cand, j
+    cb = load cp1+0 as u8
+    !cp1
+    pp1 = ptr_add pat, j
+    pb = load pp1+0 as u8
+    !pp1
+    cf = call @__ts_host_fold(cb)
+    pf = call @__ts_host_fold(pb)
+    same = eq cf, pf
+    !cf
+    !pf
+    br same -> L_FJNEXT, L_FJFAIL
+L_FJNEXT:
+    !same
+    nj = add j, 1
+    store j_slot+0, nj as u64
+    !nj
+    !j
+    jmp L_FJLOOP
+L_FJFAIL:
+    !same
+    store ok_slot+0, 0 as i64
+    !j
+    jmp L_FJDONE2
+L_FJDONE:
+    !jmore
+    !j
+    jmp L_FJDONE2
+L_FJDONE2:
+    !cand
+    okv = load ok_slot+0 as i64
+    isok = ne okv, 0
+    !okv
+    br isok -> L_FHIT2, L_FADV2
+L_FHIT:
+    !eq0
+    r = bitcast tpos as i64
+    !tpos
+    !data
+    !dlen
+    !pat
+    !plen
+    !icase
+    return r
+L_FHIT2:
+    !isok
+    r2 = bitcast tpos as i64
+    !tpos
+    !data
+    !dlen
+    !pat
+    !plen
+    !icase
+    return r2
+L_FADV:
+    !eq0
+    np = add tpos, 1
+    store pos_slot+0, np as u64
+    !np
+    !tpos
+    jmp L_FLOOP
+L_FADV2:
+    !isok
+    np2 = add tpos, 1
+    store pos_slot+0, np2 as u64
+    !np2
+    !tpos
+    jmp L_FLOOP
+

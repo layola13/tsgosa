@@ -1,0 +1,198 @@
+@__ts_host_join(a: ptr, b: ptr, blen: u64) -> ptr:
+L_ENTRY:
+    alen = load a+0 as u64
+    tot = add alen, blen
+    tot2 = add tot, 9
+    s = alloc tot2
+    !tot2
+    outlen = add tot, 1
+    store s+0, outlen as u64
+    !outlen
+    !tot
+    abody = ptr_add a, 8
+    sbody = ptr_add s, 8
+    cp = call @memcpy(&sbody, &abody, alen)
+    !cp
+    !abody
+    slashp = ptr_add sbody, alen
+    slash8 = trunc 47 as u8
+    store slashp+0, slash8 as u8
+    !slash8
+    !slashp
+    dst = ptr_add sbody, alen
+    dst2 = ptr_add dst, 1
+    !dst
+    cp2 = call @memcpy(&dst2, &b, blen)
+    !cp2
+    !dst2
+    !sbody
+    !alen
+    !a
+    !b
+    !blen
+    return s
+
+@__ts_host_walk(path: ptr, display: ptr, pat: ptr, flags: i64, mode: i64) -> i64:
+L_ENTRY:
+    plen = load path+0 as u64
+    body = ptr_add path, 8
+    hslot = stack_alloc 8
+    st = call @sa_std_fs_read_dir_entries(&body, plen, 1000000, &hslot)
+    !body
+    !plen
+    ok = eq st, 0
+    !st
+    br ok -> L_WLIST, L_WERR
+L_WERR:
+    !ok
+    !path
+    !display
+    !pat
+    !flags
+    !mode
+    return -1
+L_WLIST:
+    !ok
+    entries = load hslot+0 as u64
+    n = call @sa_fs_dir_entries_len(entries)
+    total_slot = stack_alloc 8
+    store total_slot+0, 0 as i64
+    i_slot = stack_alloc 8
+    store i_slot+0, 0 as u64
+    jmp L_WLOOP
+L_WLOOP:
+    i = load i_slot+0 as u64
+    more = ult i, n
+    br more -> L_WBODY, L_WDONE
+L_WBODY:
+    !more
+    eslot = stack_alloc 8
+    st2 = call @sa_std_fs_dir_entries_get(entries, i, &eslot)
+    !st2
+    entry = load eslot+0 as u64
+    kind = call @sa_fs_dir_entry_kind(entry)
+    np = call @sa_fs_dir_entry_name_ptr(entry)
+    nl = call @sa_fs_dir_entry_name_len(entry)
+    child = call @__ts_host_join(path, np, nl)
+    childdisp = call @__ts_host_join(display, np, nl)
+    !np
+    !nl
+    isdir = eq kind, 2
+    br isdir -> L_WDIR, L_WFILECHK
+L_WDIR:
+    !isdir
+    !kind
+    sub = call @__ts_host_walk(child, childdisp, pat, flags, mode)
+    !child
+    !childdisp
+    jmp L_WADD
+L_WFILECHK:
+    !isdir
+    isfile = eq kind, 1
+    !kind
+    br isfile -> L_WFILE, L_WSKIP
+L_WSKIP:
+    !isfile
+    !child
+    !childdisp
+    sub = add 0, 0
+    jmp L_WADD
+L_WFILE:
+    !isfile
+    isfiles = eq mode, 1
+    br isfiles -> L_WPRINT, L_WGREP
+L_WPRINT:
+    !isfiles
+    dlen = load childdisp+0 as u64
+    dbody = ptr_add childdisp, 8
+    w = call @write(1, &dbody, dlen)
+    !w
+    !dbody
+    !dlen
+    w2 = call @write(1, &TSC_NL, 1)
+    !w2
+    !child
+    !childdisp
+    sub = add 1, 0
+    jmp L_WADD
+L_WGREP:
+    !isfiles
+    isl = and flags, 8
+    br isl -> L_WPREFIXL, L_WPREFIX
+L_WPREFIXL:
+    !isl
+    sub = call @__ts_host_grep(child, pat, childdisp, flags)
+    !child
+    !childdisp
+    jmp L_WADD
+L_WPREFIX:
+    !isl
+    pref = call @__ts_host_join2(childdisp)
+    sub = call @__ts_host_grep(child, pat, pref, flags)
+    !pref
+    !child
+    !childdisp
+    jmp L_WADD
+L_WADD:
+    total = load total_slot+0 as i64
+    subneg = slt sub, 0
+    br subneg -> L_WADDERR, L_WADDPOS
+L_WADDERR:
+    !subneg
+    ntotal = sub total, 1000000000
+    store total_slot+0, ntotal as i64
+    !ntotal
+    !total
+    !sub
+    jmp L_WNEXT
+L_WADDPOS:
+    !subneg
+    ntotal2 = add total, sub
+    store total_slot+0, ntotal2 as i64
+    !ntotal2
+    !total
+    !sub
+    jmp L_WNEXT
+L_WNEXT:
+    ni = add i, 1
+    store i_slot+0, ni as u64
+    !ni
+    !i
+    jmp L_WLOOP
+L_WDONE:
+    !more
+    !i
+    !n
+    !entries
+    !path
+    !display
+    !pat
+    !flags
+    !mode
+    r = load total_slot+0 as i64
+    return r
+
+@__ts_host_join2(a: ptr) -> ptr:
+L_ENTRY:
+    alen = load a+0 as u64
+    tot = add alen, 9
+    s = alloc tot
+    !tot
+    outlen = add alen, 1
+    store s+0, outlen as u64
+    !outlen
+    abody = ptr_add a, 8
+    sbody = ptr_add s, 8
+    cp = call @memcpy(&sbody, &abody, alen)
+    !cp
+    !abody
+    colonp = ptr_add sbody, alen
+    colon8 = trunc 58 as u8
+    store colonp+0, colon8 as u8
+    !colon8
+    !colonp
+    !sbody
+    !alen
+    !a
+    return s
+
