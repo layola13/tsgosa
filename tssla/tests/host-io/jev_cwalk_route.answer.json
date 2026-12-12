@@ -1,0 +1,19 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "A_count_skipphase0_deferbin",
+      "confidence": 0.82,
+      "probabilities": {
+        "A_count_skipphase0_deferbin": 0.88,
+        "B_A_plus_single_phase_emit": 0.08,
+        "C_A_plus_smallfile_rare": 0.04
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 734,
+    "output_tokens": 66
+  }
+}

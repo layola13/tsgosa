@@ -1800,10 +1800,315 @@ L_ONE:
 
 @const TSC_THREADS_ENV = utf8:"SAGREP_THREADS"
 
+@__ts_host_count_buf(data: ptr, dlen: u64, pathbody: ptr, pathlen: u64, pat: ptr, prefbody: ptr, preflen: u64, prefcolon: i64, flags: i64, state: ptr, emit_final: i64) -> i64:
+L_ENTRY:
+    plen = load pat+0 as u64
+    patbody = ptr_add pat, 8
+    cnt_slot = stack_alloc 8
+    store cnt_slot+0, 0 as i64
+    pos_slot = stack_alloc 8
+    store pos_slot+0, 0 as u64
+    big = uge dlen, 65536
+    br big -> L_SAMPLE, L_NOSAMPLE
+L_SAMPLE:
+    !big
+    packed = call @__ts_host_rare_pick(data, dlen, 0, patbody, plen, 1)
+    jmp L_UNPACK
+L_NOSAMPLE:
+    !big
+    packed = call @__ts_host_rare_pick(data, dlen, 0, patbody, plen, 0)
+    jmp L_UNPACK
+L_UNPACK:
+    packedu = bitcast packed as u64
+    !packed
+    israre = uge packedu, 256
+    br israre -> L_RARE, L_MEM
+L_MEM:
+    !israre
+    !packedu
+    jmp L_MLOOP
+L_RARE:
+    !israre
+    best = sub packedu, 256
+    !packedu
+    bp = ptr_add patbody, best
+    bb = load bp+0 as u8
+    !bp
+    bb32 = zext bb as i32
+    !bb
+    cand_slot = stack_alloc 8
+    store cand_slot+0, 0 as u64
+    jmp L_RLOOP
+L_RLOOP:
+    pos = load pos_slot+0 as u64
+    start = add pos, best
+    within = ult start, dlen
+    br within -> L_RFIND, L_RMISS
+L_RMISS:
+    !within
+    !start
+    !pos
+    !best
+    !bb32
+    jmp L_DONE
+L_RFIND:
+    !within
+    rem = sub dlen, start
+    startp = ptr_add data, start
+    hitp = call @memchr(&startp, bb32, rem)
+    !rem
+    !startp
+    !start
+    has = ne hitp, 0
+    br has -> L_RCAND, L_RMISS2
+L_RMISS2:
+    !has
+    !hitp
+    !pos
+    !best
+    !bb32
+    jmp L_DONE
+L_RCAND:
+    !has
+    candpos = sub hitp, data
+    !hitp
+    cstart = sub candpos, best
+    endpos = add cstart, plen
+    fits = ule endpos, dlen
+    !endpos
+    br fits -> L_RVERIFY, L_RMISS3
+L_RMISS3:
+    !fits
+    !candpos
+    !cstart
+    !pos
+    !best
+    !bb32
+    jmp L_DONE
+L_RVERIFY:
+    !fits
+    vp = ptr_add data, cstart
+    cmp = call @memcmp(&vp, &patbody, plen)
+    !vp
+    eq0 = eq cmp, 0
+    !cmp
+    br eq0 -> L_RHIT, L_RADV
+L_RHIT:
+    !eq0
+    !candpos
+    cnt = load cnt_slot+0 as i64
+    ncnt = add cnt, 1
+    store cnt_slot+0, ncnt as i64
+    !ncnt
+    !cnt
+    hp = ptr_add data, cstart
+    hrem = sub dlen, cstart
+    nlp = call @memchr(&hp, 10, hrem)
+    !hrem
+    !hp
+    !cstart
+    hasnl = ne nlp, 0
+    br hasnl -> L_RNEXT, L_RNONL
+L_RNEXT:
+    !hasnl
+    nlpos = sub nlp, data
+    !nlp
+    npos = add nlpos, 1
+    !nlpos
+    store pos_slot+0, npos as u64
+    !npos
+    !pos
+    jmp L_RLOOP
+L_RNONL:
+    !hasnl
+    !nlp
+    !pos
+    !best
+    !bb32
+    jmp L_DONE
+L_RADV:
+    !eq0
+    cand = load cand_slot+0 as u64
+    ncand = add cand, 1
+    !cand
+    store cand_slot+0, ncand as u64
+    npos2 = add cstart, 1
+    !cstart
+    store pos_slot+0, npos2 as u64
+    many = uge ncand, 4096
+    br many -> L_RDENS, L_RNEXT2
+L_RNEXT2:
+    !many
+    !ncand
+    !npos2
+    !candpos
+    !pos
+    jmp L_RLOOP
+L_RDENS:
+    !many
+    thresh = mul ncand, 512
+    !ncand
+    dense = ult npos2, thresh
+    !thresh
+    br dense -> L_RFALL, L_RNEXT3
+L_RNEXT3:
+    !dense
+    !npos2
+    !candpos
+    !pos
+    jmp L_RLOOP
+L_RFALL:
+    !dense
+    !npos2
+    !candpos
+    !pos
+    !best
+    !bb32
+    jmp L_MLOOP
+L_MLOOP:
+    mpos = load pos_slot+0 as u64
+    mrem = sub dlen, mpos
+    enough = uge mrem, plen
+    br enough -> L_MFIND, L_MDONE
+L_MDONE:
+    !enough
+    !mrem
+    !mpos
+    jmp L_DONE
+L_MFIND:
+    !enough
+    mp = ptr_add data, mpos
+    mhit = call @memmem(&mp, mrem, &patbody, plen)
+    !mrem
+    !mp
+    mhas = ne mhit, 0
+    br mhas -> L_MHIT, L_MMISS
+L_MMISS:
+    !mhas
+    !mhit
+    !mpos
+    jmp L_DONE
+L_MHIT:
+    !mhas
+    mstart = sub mhit, data
+    !mhit
+    mcnt = load cnt_slot+0 as i64
+    nmcnt = add mcnt, 1
+    store cnt_slot+0, nmcnt as i64
+    !nmcnt
+    !mcnt
+    mhp = ptr_add data, mstart
+    mhrem = sub dlen, mstart
+    mnlp = call @memchr(&mhp, 10, mhrem)
+    !mhrem
+    !mhp
+    !mstart
+    mhasnl = ne mnlp, 0
+    br mhasnl -> L_MNEXT, L_MNONL
+L_MNEXT:
+    !mhasnl
+    mnlpos = sub mnlp, data
+    !mnlp
+    mnpos = add mnlpos, 1
+    !mnlpos
+    store pos_slot+0, mnpos as u64
+    !mnpos
+    !mpos
+    jmp L_MLOOP
+L_MNONL:
+    !mhasnl
+    !mnlp
+    !mpos
+    jmp L_DONE
+L_DONE:
+    cnt3 = load cnt_slot+0 as i64
+    doemit = ne emit_final, 0
+    br doemit -> L_EMIT, L_NOEMIT
+L_NOEMIT:
+    !doemit
+    jmp L_RET
+L_EMIT:
+    !doemit
+    call @__ts_host_out(state, prefbody, preflen)
+    pc = ne prefcolon, 0
+    br pc -> L_EMITCOL, L_EMITNOCOL
+L_EMITCOL:
+    !pc
+    call @__ts_host_out(state, &TSC_COLON, 1)
+    jmp L_EMITNUM
+L_EMITNOCOL:
+    !pc
+    jmp L_EMITNUM
+L_EMITNUM:
+    cntu = bitcast cnt3 as u64
+    call @__ts_host_out_num(state, cntu)
+    !cntu
+    call @__ts_host_out(state, &TSC_NL, 1)
+    jmp L_RET
+L_RET:
+    !data
+    !dlen
+    !pathbody
+    !pathlen
+    !pat
+    !prefbody
+    !preflen
+    !prefcolon
+    !flags
+    !state
+    !emit_final
+    !plen
+    !patbody
+    return cnt3
+
+
 @__ts_host_grep_buf_core(data: ptr, dlen: u64, pathbody: ptr, pathlen: u64, pat: ptr, prefbody: ptr, preflen: u64, prefcolon: i64, flags: i64, state: ptr, lno_base: u64, bin_known: i64, emit_final: i64) -> i64:
 L_ENTRY:
     plen = load pat+0 as u64
     patbody = ptr_add pat, 8
+    cwf = and flags, 14
+    cwc = eq cwf, 2
+    !cwf
+    br cwc -> L_CWCHK, L_CWNO
+L_CWCHK:
+    !cwc
+    cwbig = uge plen, 2
+    br cwbig -> L_CWNL, L_CWNO2
+L_CWNO2:
+    !cwbig
+    jmp L_CWGO
+L_CWNL:
+    !cwbig
+    cwnlp = call @memchr(&patbody, 10, plen)
+    cwhasnl = ne cwnlp, 0
+    !cwnlp
+    br cwhasnl -> L_CWNO3, L_CWCOUNT
+L_CWNO3:
+    !cwhasnl
+    jmp L_CWGO
+L_CWCOUNT:
+    !cwhasnl
+    cwr = call @__ts_host_count_buf(data, dlen, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags, state, emit_final)
+    !data
+    !dlen
+    !pathbody
+    !pathlen
+    !pat
+    !prefbody
+    !preflen
+    !prefcolon
+    !flags
+    !state
+    !lno_base
+    !bin_known
+    !emit_final
+    !plen
+    !patbody
+    return cwr
+L_CWNO:
+    !cwc
+    jmp L_CWGO
+L_CWGO:
     cnt_slot = stack_alloc 8
     store cnt_slot+0, 0 as i64
     lno_slot = stack_alloc 8
@@ -2581,7 +2886,16 @@ L_EDONE:
     store shared+80, results as ptr
     store shared+88, pathbody as ptr
     store shared+96, pathlen as u64
+    cwp0 = and flags, 2
+    br cwp0 -> L_CWP0SKIP, L_CWP0RUN
+L_CWP0RUN:
+    !cwp0
     call @__ts_host_range_run(shared, nw)
+    jmp L_CWP1
+L_CWP0SKIP:
+    !cwp0
+    jmp L_CWP1
+L_CWP1:
     store shared+64, 1 as i64
     call @__ts_host_range_run(shared, nw)
     tot_slot = stack_alloc 8
@@ -2741,6 +3055,52 @@ L_SERIAL0:
     !big
     jmp L_SERIAL
 L_SERIAL:
+    cwdyn = load state+32 as u64
+    cwisdyn = ne cwdyn, 0
+    !cwdyn
+    br cwisdyn -> L_CWDEFERCHK, L_CWSERIALGO0
+L_CWDEFERCHK:
+    !cwisdyn
+    cwcl = and flags, 10
+    br cwcl -> L_CWSERIALGO2, L_CWDEFER
+L_CWSERIALGO2:
+    !cwcl
+    jmp L_CWSERIALGO
+L_CWDEFER:
+    !cwcl
+    cwsaved = load state+8 as u64
+    r = call @__ts_host_grep_buf_core(data, dlen, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags, state, 1, 0, 1)
+    cwcntpos = sgt r, 0
+    br cwcntpos -> L_CWBINCHK, L_CWDEFERDONE
+L_CWDEFERDONE:
+    !cwcntpos
+    !cwsaved
+    jmp L_RET
+L_CWBINCHK:
+    !cwcntpos
+    cwnul = call @memchr(&data, 0, dlen)
+    cwisbin = ne cwnul, 0
+    !cwnul
+    br cwisbin -> L_CWBINTRUNC, L_CWBINOK
+L_CWBINOK:
+    !cwisbin
+    !cwsaved
+    jmp L_RET
+L_CWBINTRUNC:
+    !cwisbin
+    store state+8, cwsaved as u64
+    !cwsaved
+    cww1 = call @write(2, &TSC_BIN_PRE, 12)
+    !cww1
+    cww2 = call @write(2, &pathbody, pathlen)
+    !cww2
+    cww3 = call @write(2, &TSC_BIN_POST, 9)
+    !cww3
+    jmp L_RET
+L_CWSERIALGO0:
+    !cwisdyn
+    jmp L_CWSERIALGO
+L_CWSERIALGO:
     r = call @__ts_host_grep_buf_core(data, dlen, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags, state, 1, -1, 1)
     jmp L_RET
 L_RET:
