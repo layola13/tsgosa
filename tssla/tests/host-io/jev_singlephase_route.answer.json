@@ -1,0 +1,19 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "A_single_phase_nonn",
+      "confidence": 0.4,
+      "probabilities": {
+        "A_single_phase_nonn": 0.6,
+        "B_barrier_single_spawn": 0.28,
+        "C_defer_bin_serial": 0.12
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 607,
+    "output_tokens": 55
+  }
+}
