@@ -1141,15 +1141,24 @@ L_SIZECHK:
     rem9 = sub dlen, from
     small = ult rem9, 65536
     !rem9
-    br small -> L_FMEMMEM0B, L_RARE
-L_FMEMMEM0B:
+    br small -> L_FSMALLCHK, L_RARE
+L_FSMALLCHK:
     !small
+    hintrare0 = and icase, 32
+    br hintrare0 -> L_FSMALLRARE, L_FMEMMEM0B
+L_FSMALLRARE:
+    !hintrare0
+    jmp L_RARECHK
+L_FMEMMEM0B:
+    !hintrare0
     jmp L_FMEMMEM
 L_FMEMMEM0:
     !short
     jmp L_FMEMMEM
 L_RARE:
     !small
+    jmp L_RARECHK
+L_RARECHK:
     hintmem = and icase, 16
     br hintmem -> L_HINTMEM, L_HINTCHK
 L_HINTMEM:
@@ -1285,7 +1294,7 @@ L_RADV:
     npos2 = add candpos, 1
     !candpos
     store pos_slot2+0, npos2 as u64
-    many = uge ncand, 4096
+    many = uge ncand, 256
     br many -> L_RDENS, L_RNEXT
 L_RNEXT:
     !many
@@ -1935,7 +1944,7 @@ L_RADV:
     npos2 = add cstart, 1
     !cstart
     store pos_slot+0, npos2 as u64
-    many = uge ncand, 4096
+    many = uge ncand, 256
     br many -> L_RDENS, L_RNEXT2
 L_RNEXT2:
     !many
@@ -2157,6 +2166,24 @@ L_HINTCHK9:
     br big9 -> L_HINTDECIDE, L_HINTDONE2
 L_HINTDONE2:
     !big9
+    plen9 = uge plen, 2
+    br plen9 -> L_HINTSMALL, L_HINTDONE3
+L_HINTDONE3:
+    !plen9
+    jmp L_SLOOP
+L_HINTSMALL:
+    !plen9
+    packed9s = call @__ts_host_rare_pick(data, dlen, 0, patbody, plen, 1)
+    rare9s = sge packed9s, 256
+    !packed9s
+    br rare9s -> L_HINTSMALLR, L_HINTSMALLM
+L_HINTSMALLR:
+    !rare9s
+    store hint_slot+0, 32 as i64
+    jmp L_SLOOP
+L_HINTSMALLM:
+    !rare9s
+    store hint_slot+0, 16 as i64
     jmp L_SLOOP
 L_HINTDECIDE:
     !big9
@@ -2345,6 +2372,18 @@ L_EMITN:
     jmp L_EMITLINE
 L_EMITLINE:
     !isn2
+    endpos = add lstart, llen
+    hasnl3 = ugt nextpos2, endpos
+    !endpos
+    br hasnl3 -> L_EMITLINE2, L_EMITLINE3
+L_EMITLINE2:
+    !hasnl3
+    llen1 = add llen, 1
+    call @__ts_host_out(state, startp, llen1)
+    !llen1
+    jmp L_ADV2
+L_EMITLINE3:
+    !hasnl3
     call @__ts_host_out(state, startp, llen)
     call @__ts_host_out(state, &TSC_NL, 1)
     jmp L_ADV2
