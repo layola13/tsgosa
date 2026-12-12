@@ -5,6 +5,7 @@
 // literal match (case-fold variant for -i), buffered stdout.
 declare function hostArgc(): number;
 declare function hostArgv(i: number): string;
+declare function hostCmdline(): string;
 declare function hostIsDir(path: string): boolean;
 declare function hostListDir(path: string): string;
 declare function hostGrep(path: string, pat: string, prefix: string, flags: number): number;
@@ -55,12 +56,34 @@ function walk(path: string, display: string): void {
   }
 }
 
+
+// argv from one /proc/self/cmdline read: hostCmdline escapes
+// 0x00 -> 01 01 (arg separator) and 0x01 -> 01 02.
+function parseArgs(): string[] {
+  const raw = hostCmdline();
+  const args: string[] = [];
+  let cur = "";
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw.charAt(i);
+    if (ch === "\x01") {
+      const nx = raw.charAt(i + 1);
+      i++;
+      if (nx === "\x01") { args.push(cur); cur = ""; }
+      else { cur += "\x01"; }
+    } else {
+      cur += ch;
+    }
+  }
+  return args;
+}
+
 function main(): void {
-  const argc = hostArgc();
+  const argv = parseArgs();
+  const argc = argv.length;
   let i = 1;
   let noMoreOpts = false;
   while (i < argc) {
-    const arg = hostArgv(i);
+    const arg = argv[i];
     if (!noMoreOpts && arg === "--") {
       noMoreOpts = true;
     } else if (!noMoreOpts && !havePattern && !optFiles && arg.length > 1 && arg.charAt(0) === "-") {

@@ -67,6 +67,103 @@ L_ENTRY:
     !n
     return s
 
+@__ts_host_cmdline_esc() -> ptr:
+L_ENTRY:
+    cmd = call @__ts_host_cmdline()
+    len = load cmd+0 as u64
+    body = ptr_add cmd, 8
+    cap = add len, len
+    tot = add cap, 8
+    out = alloc tot
+    !tot
+    !cap
+    dst = ptr_add out, 8
+    i_slot = stack_alloc 8
+    store i_slot+0, 0 as u64
+    o_slot = stack_alloc 8
+    store o_slot+0, 0 as u64
+    jmp L_ELOOP
+L_ELOOP:
+    i = load i_slot+0 as u64
+    more = ult i, len
+    br more -> L_EBODY, L_EDONE
+L_EBODY:
+    !more
+    p = ptr_add body, i
+    ch = load p+0 as u8
+    !p
+    is0 = eq ch, 0
+    br is0 -> L_EESC1, L_ECHK1
+L_ECHK1:
+    !is0
+    is1 = eq ch, 1
+    br is1 -> L_EESC2, L_EPLAIN
+L_EPLAIN:
+    !is1
+    o = load o_slot+0 as u64
+    dp = ptr_add dst, o
+    store dp+0, ch as u8
+    !dp
+    no = add o, 1
+    store o_slot+0, no as u64
+    !no
+    !o
+    !ch
+    jmp L_ENEXT
+L_EESC1:
+    !is0
+    o = load o_slot+0 as u64
+    dp = ptr_add dst, o
+    one = trunc 1 as u8
+    store dp+0, one as u8
+    dp2 = ptr_add dp, 1
+    store dp2+0, one as u8
+    !dp2
+    !dp
+    !one
+    no = add o, 2
+    store o_slot+0, no as u64
+    !no
+    !o
+    !ch
+    jmp L_ENEXT
+L_EESC2:
+    !is1
+    o = load o_slot+0 as u64
+    dp = ptr_add dst, o
+    one = trunc 1 as u8
+    store dp+0, one as u8
+    !one
+    dp2 = ptr_add dp, 1
+    two = trunc 2 as u8
+    store dp2+0, two as u8
+    !two
+    !dp2
+    !dp
+    no = add o, 2
+    store o_slot+0, no as u64
+    !no
+    !o
+    !ch
+    jmp L_ENEXT
+L_ENEXT:
+    ni = add i, 1
+    store i_slot+0, ni as u64
+    !ni
+    !i
+    jmp L_ELOOP
+L_EDONE:
+    !more
+    !i
+    o = load o_slot+0 as u64
+    store out+0, o as u64
+    !o
+    !dst
+    !body
+    !len
+    !cmd
+    return out
+
 @__ts_host_argc() -> i64:
 L_ENTRY:
     cmd = call @__ts_host_cmdline()

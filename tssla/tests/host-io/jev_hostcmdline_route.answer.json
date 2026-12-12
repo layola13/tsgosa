@@ -1,0 +1,19 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "A_submit_existing",
+      "confidence": 1.0,
+      "probabilities": {
+        "A_submit_existing": 1.0,
+        "B_prelude_cache": 0.0,
+        "C_register_only": 0.0
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 643,
+    "output_tokens": 48
+  }
+}
