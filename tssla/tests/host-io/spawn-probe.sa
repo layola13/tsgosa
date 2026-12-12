@@ -1,0 +1,39 @@
+@import "sa_std/task/spawn/thread.sai"
+@const VT = vtable { call = @worker }
+
+@worker(*slot: ptr) -> i32:
+L_ENTRY:
+    store slot+0, 42 as i64
+    !slot
+    return 0
+
+@ffi_wrapper spawn_worker(*cell: ptr) -> i32:
+L_ENTRY:
+    vt = &VT
+    f = load vt+0 as ptr
+    !vt
+    s = assume_safe f
+    h = call @pthread_spawn(*s, *cell)
+    !cell
+    return h
+
+@main() -> i32:
+L_ENTRY:
+    cell = alloc 8
+    store cell+0, 0 as i64
+    handle = call @spawn_worker(*cell)
+    out_slot = stack_alloc 8
+    st = call @sa_pthread_join(handle, *out_slot)
+    !st
+    !handle
+    v = load cell+0 as i64
+    !cell
+    ok = eq v, 42
+    !v
+    br ok -> L_OK, L_BAD
+L_OK:
+    !ok
+    return 0
+L_BAD:
+    !ok
+    return 1

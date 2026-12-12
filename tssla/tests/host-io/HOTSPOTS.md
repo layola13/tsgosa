@@ -1,20 +1,21 @@
-# sagrep-tsa recursion/files hotspots (2026-12-12, muse DM 49310)
+# sagrep-tsa low-hit + parallel-walk gap hotspots (2026-12-12, muse DM 49389)
 
-Baseline (bench15f, repeats15): 5000 small files/-r 2018.7ms vs rg-j8 107.8 (18.73x), rg-j1 289.8; sci(507 files)/--files 97.7 vs rg 12.2 (8.03x), rg-j1 6.4; sci/-r 203.3 vs 93.7 (2.17x); sci/-l 185.2 vs 84.1.
-Fresh box spot (load ~6): 5000/-r 1.14s, 5000/--files 0.34s, sci/--files 20ms vs rg 16ms, single file 6ms.
+Baseline bench15: 100MB low (125 hits) 52.5ms vs rg 35.0 = 1.50x; 5000/-r 1.65x (rg-j8), --files 0.80x.
+Fresh box spot (load ~4, pipe sink): sagrep-opt 60.9ms, rg 40.1, grep 30.5.
 
-strace -c 5000 --files: mmap 10342 (2.07/file), write 10000 (2/file), statx 5101 (1.02/file), getdents64 202, openat 116, close 111.
-strace -c 5000 -r: mmap 15343 (3.07/file), munmap 5006, openat 5117, statx 5101, write 5000 (1/file), fstat 5007, close 5112, getdents64 202.
-perf 5000 -r: 16101 page-faults (3.2/file), user 318ms sys 219ms elapsed 588ms.
+C microbench on same 100MB corpus (mmap):
+- memchr NUL full scan: 14.2ms
+- glibc memmem loop (125 hits): 27.6ms (3.6GB/s, Two-Way; rg Teddy SIMD is faster)
+- memchr rare byte 'z' + memcmp verify: 12.3-13.4ms
+- memchr 'n' + verify: 30ms ('n' frequent in lorem); memchr 'e' count alone 48ms (6.25M candidates)
+- SWAR u64 fused NUL|'z' in C: 24.6-25.3ms (SA loop would be slower; no SIMD intrinsics in prelude)
+- fresh mmap + memchr-nul + memmem: 43-48ms; +MAP_POPULATE: 34.8-36.8; madvise SEQUENTIAL|WILLNEED: 37.6-39.7
+- fresh mmap MAP_POPULATE + memchr-nul + memchr-'z': 24.1ms
 
-Ranked hotspots:
-1. Per-entry string allocs in walk: child + childdisp joins (alloc=mmap each, page fault each) + prefix join in -r. 2 mmap/file even in --files mode.
-2. sa_std_fs_read_dir_entries stats every entry: statx 1/file. libc readdir d_type avoids it (DT_UNKNOWN/symlink fallback only).
-3. Per-file mmap+munmap+fstat for ~800B files; open by full path (component lookups). openat(dirfd,name) + read into reusable buffer for small files.
-4. Unbuffered --files output: 2 write/file (name + newline). -r: per-file output flush write even on no match. Global buffered stdout, flush on exit/eprint.
-5. Per-file cpath alloc+memcpy and statbuf alloc in host_grep (arena mallocs, minor vs mmap joins).
-6. NUL memchr full scan per file before match check (minor at 800B; matters 100MB-low cell, out of this segment's two short cells except as defer-if-no-match for small files).
-7. Single thread vs rg -j8 on recursive/files cells (rg-j1 5000/-r 290ms still 7x faster than baseline; syscall cut first).
+Ranked:
+1. Two full passes: NUL memchr (14ms) + memmem (28ms). Late-NUL semantics (verify late-nul/large-binary) forbid dropping the NUL pass when a match exists; no-match files could skip it but low cell has hits.
+2. memmem itself is the slow search (vs memchr SIMD 12ms). Rare-byte memchr (static freq table picks least-frequent pattern byte) + memcmp verify halves search; candidate-explosion guard needed (pattern of common bytes, e.g. 'the': fallback to memmem after density threshold).
+3. Page faults on fresh mmap: MAP_POPULATE saves ~8ms on 100MB; skip populate for -l (early exit).
+4. Parallel walk gap: 5000/-r remaining 1.65x is rg-j8 parallelism (sagrep already beats rg-j1 61.1 and grep 48.4). Translator has no thread/fn-ptr surface; prelude is raw SA with @extern libc — probe whether SA can take a function address for pthread_create, and whether SA runtime (arena/alloc, task carriers) is thread-safe for concurrent grep_buf on separate state.
 
-Route (JEV jev_opt_route: A 0.52 / B A+parallel 0.48 / C 0 / D 0): A single-thread syscall cut first — libc opendir/readdir + openat dirfd walk, mutable display buffer append/truncate, global buffered stdout, small-file read() into reusable buffer, stack statbuf, no per-entry alloc/stat/write. Measure eight-grid; parallel walk only if short cells remain dominated by thread count after A.
-Semantics held: hidden included, symlinked subdirs not followed, root trailing-slash followed, binary NUL message, rc 0/1/2, verify.py check + GNU grep -F byte compare.
+Route candidates: A) rare-byte memchr exact find + density fallback + MAP_POPULATE (not -l); B) A + defer NUL scan until first hit (helps no-hit large files, not low cell); C) SWAR fused loop in SA; D) parallel walk via pthread probe first, implement only if probe passes.
