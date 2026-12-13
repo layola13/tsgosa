@@ -21194,6 +21194,7 @@ const HOST_PRELUDE = `
 @extern pthread_barrier_destroy(&b: ptr) -> i32
 @extern memset(&d: ptr, c: i32, n: u64) -> ptr
 @extern sysconf(name: i32) -> i64
+@extern malloc(n: u64) -> ptr
 @extern getenv(&name: ptr) -> ptr
 
 @__ts_host_str_from(data: ptr, len: u64) -> ptr:
@@ -23078,7 +23079,7 @@ L_ENTRY:
     br big -> L_SAMPLE, L_NOSAMPLE
 L_SAMPLE:
     !big
-    packed = call @__ts_host_rare_pick(data, dlen, 0, patbody, plen, 1)
+    packed = call @__ts_host_rare_pick(data, dlen, 0, patbody, plen, 0)
     jmp L_UNPACK
 L_NOSAMPLE:
     !big
@@ -23456,6 +23457,37 @@ L_LINE:
 L_NOTFOUND:
     !found
     !hit
+    f16 = and flags, 16
+    br f16 -> L_NULSPAN, L_NOTFOUND2
+L_NOTFOUND2:
+    !f16
+    !pos
+    jmp L_DONE
+L_NULSPAN:
+    !f16
+    binv9 = load bin_slot+0 as i64
+    br binv9 -> L_NOTFOUND2B, L_NULGO
+L_NOTFOUND2B:
+    !binv9
+    !pos
+    jmp L_DONE
+L_NULGO:
+    !binv9
+    sp9 = ptr_add data, pos
+    slen9 = sub dlen, pos
+    nulp9 = call @memchr(&sp9, 0, slen9)
+    !slen9
+    !sp9
+    has9 = ne nulp9, 0
+    !nulp9
+    br has9 -> L_NULSET, L_NULDONE
+L_NULSET:
+    !has9
+    store bin_slot+0, 1 as i64
+    !pos
+    jmp L_DONE
+L_NULDONE:
+    !has9
     !pos
     jmp L_DONE
 L_FOUND:
@@ -23649,6 +23681,36 @@ L_ADV2D:
     !binflag
     jmp L_ADV2
 L_ADV2:
+    f16b = and flags, 16
+    br f16b -> L_NULSPAN2, L_ADV2GO0
+L_ADV2GO0:
+    !f16b
+    jmp L_ADV2GO
+L_NULSPAN2:
+    !f16b
+    binv7 = load bin_slot+0 as i64
+    br binv7 -> L_ADV2GO1, L_NULGO2
+L_ADV2GO1:
+    !binv7
+    jmp L_ADV2GO
+L_NULGO2:
+    !binv7
+    sp7 = ptr_add data, pos
+    slen7 = sub nextpos2, pos
+    nulp7 = call @memchr(&sp7, 0, slen7)
+    !slen7
+    !sp7
+    has7 = ne nulp7, 0
+    !nulp7
+    br has7 -> L_NULSET2, L_ADV2GO2
+L_NULSET2:
+    !has7
+    store bin_slot+0, 1 as i64
+    jmp L_ADV2GO
+L_ADV2GO2:
+    !has7
+    jmp L_ADV2GO
+L_ADV2GO:
     store pos_slot+0, nextpos2 as u64
     !nextpos2
     lno2 = load lno_slot+0 as u64
@@ -23744,6 +23806,39 @@ L_BINMSG2:
     !w3
     jmp L_FLUSH2
 L_FLUSH2:
+    f16r = and flags, 16
+    br f16r -> L_RETENC, L_RETPLAIN
+L_RETPLAIN:
+    !f16r
+    jmp L_RETGO
+L_RETENC:
+    !f16r
+    binv8 = load bin_slot+0 as i64
+    br binv8 -> L_RETNEG, L_RETPLAIN2
+L_RETPLAIN2:
+    !binv8
+    jmp L_RETGO
+L_RETNEG:
+    !binv8
+    neg8 = sub -1, cnt3
+    !cnt3
+    !data
+    !dlen
+    !pathbody
+    !pathlen
+    !pat
+    !prefbody
+    !preflen
+    !prefcolon
+    !flags
+    !state
+    !plen
+    !patbody
+    !lno_base
+    !bin_known
+    !emit_final
+    return neg8
+L_RETGO:
     !data
     !dlen
     !pathbody
@@ -23955,7 +24050,7 @@ L_CAPDONE:
 L_CAPDONE2:
     capv = load cap_slot+0 as u64
     state = alloc 40
-    obuf = alloc capv
+    obuf = call @malloc(capv)
     store state+0, obuf as ptr
     !obuf
     store state+8, 0 as u64
@@ -23969,7 +24064,22 @@ L_CAPDONE2:
     prefbody = load shared+24 as ptr
     preflen = load shared+32 as u64
     prefcolon = load shared+40 as i64
-    flags2 = load shared+48 as i64
+    flags2raw = load shared+48 as i64
+    f11w = and flags2raw, 11
+    plainw = eq f11w, 0
+    !f11w
+    br plainw -> L_F16SET, L_F16NO
+L_F16SET:
+    !plainw
+    flags2 = add flags2raw, 16
+    !flags2raw
+    jmp L_F16DONE
+L_F16NO:
+    !plainw
+    flags2 = add flags2raw, 0
+    !flags2raw
+    jmp L_F16DONE
+L_F16DONE:
     lno_base = load lno_slot+0 as u64
     bin_known = load bin_slot+0 as i64
     cnt = call @__ts_host_grep_buf_core(seg, seglen, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags2, state, lno_base, bin_known, 0)
@@ -23982,8 +24092,22 @@ L_CAPDONE2:
     !preflen
     !prefcolon
     !flags2
+    cntneg = slt cnt, 0
+    br cntneg -> L_CNTDEC, L_CNTPLAIN
+L_CNTDEC:
+    !cntneg
+    store ep+8, 1 as i64
+    cnt2 = sub -1, cnt
+    !cnt
+    store ep+0, cnt2 as i64
+    !cnt2
+    jmp L_CNTDONE
+L_CNTPLAIN:
+    !cntneg
     store ep+0, cnt as i64
     !cnt
+    jmp L_CNTDONE
+L_CNTDONE:
     store ep+24, state as ptr
     !state
     spflags = load shared+48 as i64
@@ -23997,16 +24121,6 @@ L_SPDONE0:
     jmp L_SPDONE
 L_SPBINCHK:
     !spnonn
-    spnul = call @memchr(&seg, 0, seglen)
-    spisbin = ne spnul, 0
-    !spnul
-    br spisbin -> L_SPSETBIN, L_SPDONE2
-L_SPSETBIN:
-    store ep+8, 1 as i64
-    !spisbin
-    jmp L_SPDONE
-L_SPDONE2:
-    !spisbin
     jmp L_SPDONE
 L_SPDONE:
     !seg
