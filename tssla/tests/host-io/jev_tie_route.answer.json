@@ -1,0 +1,19 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "A_caps_by_flags",
+      "confidence": 0.77,
+      "probabilities": {
+        "A_caps_by_flags": 0.85,
+        "B_accept_parity": 0.11,
+        "C_deep": 0.04
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 662,
+    "output_tokens": 49
+  }
+}

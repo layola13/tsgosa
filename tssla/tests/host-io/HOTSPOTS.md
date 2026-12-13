@@ -1,12 +1,20 @@
-# HOTSPOTS sagrep -i (2026-12-13, muse DM 51726 second half)
-Base task-scir a2c03f13 (landing acceptance running on 25027).
-25024 a2fc277fcc51 load ~0.5. high corpus 100MB interval2:
-plain 32.7ms, -i 59.2, bgrep -i 45.2(med)/35.2(min),
--ic 47.3, -c 10.7; -i j1 154.8/j4 53.6/j8 45.1/j12 53.4;
--i miss (NEEDLE-QQQ) sagrep 41.6 vs bgrep 9.5ms.
-Root: __ts_host_find icase path dual-memchr on FIRST byte
-('N'/'n') in 64K windows + per-candidate fold verify with
-SA fold calls. Miss text dense in 'n' candidates.
-Fix candidates: A rare-byte icase (pick rarest pattern byte
-via rare_pick, dual-case memchr only if alpha, fold verify);
-B fold-verify inline (no per-byte call); C both.
+# HOTSPOTS eight-grid tie vs bgrep (Sunny, 2026-12-13, muse DM 52012)
+Base tsgosa main 63caed08, 25024 d17007e80785
+load 0.4-1.3, pipe bench repeats15 vs bgrep.
+Baseline rounds: low 1.054/1.020/1.031, sci/-r
+1.066/1.104/1.053, -l 0.928/1.011/1.039, high
+0.88-0.95, -c 0.86-0.91, -i 0.86-0.99, 5000/-r
+0.81-0.83, --files 0.55-0.58. verify check PASS.
+Dead ends (variant .sa builds, same route A/B):
+sample 64K->8K no gain; chunk 64K/1M no gain;
+walk flush 64K->256K sci-r 1.094; force-rare
+(skip sample) sci-r 1.144.
+Caps: walk cap6 sci-r 1.083, cap7 1.018/-l
+1.001, cap8 1.014/-l 1.029 (cap5 baseline).
+Range threads7: low 0.942 but -i 1.018.
+JEV A_caps_by_flags 0.85 (conf 0.77).
+Plan HOST_PRELUDE only: walk cap7 for
+256<=count<512 plain, cap5 keep for -l;
+range nw cap7 plain-only (flags&7==0), keep
+8 for -n/-c/-i. Verify+targeted+eight-grid
+repeats15 multi-round vs bgrep on 25024.
