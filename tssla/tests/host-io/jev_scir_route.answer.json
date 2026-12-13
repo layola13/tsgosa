@@ -1,0 +1,21 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "A_emit_flush_cap5_expand2",
+      "confidence": 0.24,
+      "probabilities": {
+        "A_emit_flush_cap5_expand2": 0.39,
+        "B_emit_flush_only": 0.25,
+        "C_cap_expand_only": 0.18,
+        "D_parallel_expand": 0.1,
+        "E_accept_register": 0.08
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 971,
+    "output_tokens": 74
+  }
+}
