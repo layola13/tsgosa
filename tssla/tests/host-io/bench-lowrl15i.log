@@ -1,0 +1,59 @@
+bgrep 0.1.7
+grep (GNU grep) 3.11
+ripgrep 14.1.0
+x86_64 AMD EPYC 7B12, 8 logical CPUs, affinity 8
+load before: (0.81201171875, 0.99609375, 0.9345703125)
+| Corpus | Tool | Median wall (ms) | MB/s | wall / rg |
+|---|---|---:|---:|---:|
+| 100 MB low | sagrep | 8.475 | 11799.1 | 0.48× |
+| 100 MB low | grep | 17.766 | 5628.8 | 1.00× |
+| 100 MB low | rg | 17.801 | 5617.5 | 1.00× |
+| 100 MB low | bgrep | 9.239 | 10823.9 | 0.52× |
+| 100 MB low | sagrep -j1 | 23.496 | 4256.1 | 1.32× |
+100 MB low: sagrep wall / bgrep = 0.917×
+| 100 MB high | sagrep | 53.084 | 1883.8 | 0.56× |
+| 100 MB high | grep | 93.574 | 1068.7 | 0.99× |
+| 100 MB high | rg | 94.182 | 1061.8 | 1.00× |
+| 100 MB high | bgrep | 60.996 | 1639.5 | 0.65× |
+| 100 MB high | sagrep -j1 | 92.026 | 1086.7 | 0.98× |
+100 MB high: sagrep wall / bgrep = 0.870×
+| 100 MB high / -c | sagrep | 10.186 | 9817.5 | 0.18× |
+| 100 MB high / -c | grep | 45.813 | 2182.8 | 0.81× |
+| 100 MB high / -c | rg | 56.806 | 1760.4 | 1.00× |
+| 100 MB high / -c | bgrep | 11.079 | 9025.8 | 0.20× |
+| 100 MB high / -c | sagrep -j1 | 21.132 | 4732.2 | 0.37× |
+100 MB high / -c: sagrep wall / bgrep = 0.919×
+| 100 MB high / -i | sagrep | 67.639 | 1478.4 | 0.45× |
+| 100 MB high / -i | grep | 94.106 | 1062.6 | 0.63× |
+| 100 MB high / -i | rg | 149.923 | 667.0 | 1.00× |
+| 100 MB high / -i | bgrep | 64.894 | 1541.0 | 0.43× |
+| 100 MB high / -i | sagrep -j1 | 175.439 | 570.0 | 1.17× |
+100 MB high / -i: sagrep wall / bgrep = 1.042×
+| sci src / -r | sagrep | 6.704 | 1599.4 | 0.65× |
+| sci src / -r | grep | 15.625 | 686.2 | 1.52× |
+| sci src / -r | rg | 10.308 | 1040.2 | 1.00× |
+| sci src / -r | bgrep | 6.676 | 1606.2 | 0.65× |
+| sci src / -r | rg -j1 | 14.342 | 747.6 | 1.39× |
+| sci src / -r | sagrep -j1 | 12.415 | 863.7 | 1.20× |
+sci src / -r: sagrep wall / bgrep = 1.004×
+| 5000 small files / -r | sagrep | 10.213 | 434.1 | 0.55× |
+| 5000 small files / -r | grep | 31.718 | 139.8 | 1.70× |
+| 5000 small files / -r | rg | 18.683 | 237.3 | 1.00× |
+| 5000 small files / -r | bgrep | 12.304 | 360.3 | 0.66× |
+| 5000 small files / -r | rg -j1 | 36.732 | 120.7 | 1.97× |
+| 5000 small files / -r | sagrep -j1 | 24.620 | 180.1 | 1.32× |
+5000 small files / -r: sagrep wall / bgrep = 0.830×
+| sci src / -l | sagrep | 5.029 | — | 0.60× |
+| sci src / -l | grep | 8.906 | — | 1.07× |
+| sci src / -l | rg | 8.335 | — | 1.00× |
+| sci src / -l | bgrep | 5.551 | — | 0.67× |
+| sci src / -l | rg -j1 | 9.474 | — | 1.14× |
+| sci src / -l | sagrep -j1 | 8.930 | — | 1.07× |
+sci src / -l: sagrep wall / bgrep = 0.906×
+| sci src / --files | sagrep | 1.805 | — | 0.31× |
+| sci src / --files | rg | 5.878 | — | 1.00× |
+| sci src / --files | bgrep | 3.297 | — | 0.56× |
+| sci src / --files | rg -j1 | 3.199 | — | 0.54× |
+sci src / --files: sagrep wall / bgrep = 0.548×
+sci src: 547 files, 10722180 bytes
+load after: (1.71533203125, 1.19189453125, 1.00146484375)

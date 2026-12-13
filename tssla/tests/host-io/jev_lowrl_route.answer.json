@@ -1,0 +1,21 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "A_malloc_plus_chunk",
+      "confidence": 0.44,
+      "probabilities": {
+        "A_malloc_plus_chunk": 0.55,
+        "B_a_plus_cap6": 0.22,
+        "C_strcspn_single_pass": 0.12,
+        "D_readahead_plus_malloc": 0.02,
+        "E_accept_register": 0.09
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 793,
+    "output_tokens": 75
+  }
+}

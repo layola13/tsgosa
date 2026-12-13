@@ -1,37 +1,37 @@
-# HOTSPOTS low/-c remaining wall (Sunny, 2026-12-13, muse group 51420)
+# HOTSPOTS low/sci-r/-l vs bgrep (Sunny, 2026-12-13, muse DM 51632)
+Baseline tsgosa main e9609690, low-load 25024 (a2fc277fcc51,
+load ~0.5-0.6). Landprep eight-grid: low 1.042x, sci/-r
+1.050x, sci/-l 1.054x vs bgrep (gaps ~0.3-0.4ms).
 
-Baseline task-lowc 076437be: low 20.52ms 1.212x,
-high/-c 25.21ms 1.244x vs bgrep (load ~9.5).
-Startup sagrep 1.55 vs bgrep 2.26 already ahead, so
-scan-side gap ~4.3ms low / ~5.7ms -c.
+Measured (hot.py, reps25, /dev/null stdout):
+- startup -c small: sagrep med 1.03 vs bgrep 1.20ms (ahead).
+- low thread sweep: j7 9.78 / j8 9.81 vs bgrep 8.81 med.
+- sci/-r: j4 4.76 / j6 4.72 / j8 4.89 vs bgrep 4.95.
+- sci/-l: j4 4.13 / j6 4.38 / j8 4.21 vs bgrep 4.95.
+  (verify.py pipe-drain numbers higher both sides.)
 
-C probe on box (load 6.2, fresh mmap per rep, j8,
-best/med ms): touch-only (faults) low 1.98/2.69;
-low cur memchr-z+NUL 6.13/8.32; z-only 4.77/6.62
-(NUL pass ~1.4-1.7ms); strcspn-z fused-NUL
-6.76/10.08 WORSE (glibc strcspn slower than memchr);
-pread par 18.9/26.7 dead; seqread+scan 27.7 dead;
-j16 low cur 5.18/7.54 better med.
-High -c: cur z+NL 6.69/10.90; strcspn z+NL
-8.24/12.49 worse; memmem+NL 14.7/17.8 dead;
-j16 6.28/7.73 much better med.
+Audit:
+1. low wall = fused NUL span check second full pass.
+   C probe fresh-mmap j8: rare only med 3.39ms,
+   rare+NUL 6.50-6.72; chunked 256K rare+NUL 5.14,
+   strcspn single-pass 5.17, readahead+rare+NUL 5.51,
+   read+rare+NUL 10.58 (dead), madvise ~5.8-6.1.
+   Chunked windowed find in grep_buf_core (f16 plain
+   parallel) keeps NUL check cache-hot per 256K chunk.
+2. walk worker buffers via SA alloc (zeroing): disp
+   64K + obuf 4MB + readbuf 256K per worker x8 =
+   ~34MB zeroing + faults before any work. Switch to
+   libc malloc (range obuf already malloc since lowc);
+   out() dyn-grow alloc likewise. sci/-r and -l both
+   pay this; explains j4<j8 (fewer zeroing workers).
+3. Thread caps: after (2) re-sweep; walk cap 8 may
+   still overshoot for 10MB corpus (j4/j6 best), range
+   j7~j8. Cap change only if same-window A/B + other
+   grids (5000/-r, high, -c) do not regress.
 
-Key: pure C scan 6-11ms vs sagrep wall 20-25ms
-(startup 1.55). Remaining wall is NOT memchr
-bandwidth: candidates (a) load-window difference
-(bench load 9.5 vs probe 6.2, bgrep same-window
-still ahead), (b) SA-layer overhead: spawn/barrier/
-join, obuf malloc seglen+1MB per worker (mmap
-threshold churn), per-hit SA loop (-c 625k hits:
-memchr+memcmp+NL memchr calls from SA code),
-segment setup/flush/write path, (c) thread cap 8
-on 8-CPU loaded box - j16 hides fault/sched
-latency in probe medians both grids.
-
-Plan: instrument first (env-gated phase timers in
-prelude: spawn/scan/flush per worker), thread cap
-sweep 8/12/16, obuf malloc size trim, -c per-hit
-call trim (SWAR NL scan / skip memcmp fast path).
-Dead ends registered: strcspn fusion, pread,
-seqread (re-confirmed), MAP_POPULATE/madvise
-(prev segment).
+Plan: patch HOST_PRELUDE only (translate.mjs +
+host_prelude.sa mirror): (a) walk worker + out-grow
+malloc; (b) chunked 256K window find + NUL span in
+f16 path; (c) thread-cap tune only on evidence.
+Verify + targeted + eight-grid repeats15 vs bgrep
+same window on 25024.
