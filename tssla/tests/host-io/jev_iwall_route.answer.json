@@ -1,0 +1,20 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "A_swar_verify_hintcache",
+      "confidence": 0.93,
+      "probabilities": {
+        "A_swar_verify_hintcache": 0.95,
+        "B_swar_only": 0.02,
+        "C_hintcache_only": 0.03,
+        "D_folded_memmem": 0.0
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 879,
+    "output_tokens": 69
+  }
+}

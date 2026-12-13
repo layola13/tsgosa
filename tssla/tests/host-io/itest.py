@@ -1,26 +1,51 @@
-import subprocess,os,sys
-NEW='/content/sunny/icase/sagrep'; BASE='/content/sunny/icase/sagrep-base'
-os.makedirs('/tmp/itest',exist_ok=True)
-cases=[]
-def w(name,data):
-    p=f'/tmp/itest/{name}'; open(p,'wb').write(data); return p
-big=w('big.txt',(b'lorem ipsum dolor sit amet consectetur adipiscing elit 0123456789\n'*2000)+b'xxNeEdLe-XyZyy\n'+(b'no hits here at all just text\n'*2000))
-cases += [(['-i','--','NEEDLE-XYZ',big],None),(['-in','--','needle-xyz',big],None),(['-ic','--','NEEDLE-XYZ',big],None),(['-i','--','NEEDLE-QQQ',big],None),(['-i','--','X',big],None),(['-i','--','XY',big],None)]
-binf=w('bin.dat',b'a'*50000+b'\x00'+b'NEEDLE-XYZ\n'*100)
-cases += [(['-i','--','needle-xyz',binf],None),(['-ic','--','needle-xyz',binf],None)]
-cases += [(['-i','--','NEEDLE-XYZ','-'],b'xxneedle-xyz\nno\n'),(['-i','--','a',big],None),(['-i','--','E',big],None),(['-i','--','-xyz',big],None),(['-i','--','12345',big],None)]
+import subprocess,os,hashlib
+NEW='/media/vdb/sunny/sagrep-iwall/sagrep'; BASE='/media/vdb/sunny/sagrep-iwall/sagrep-base'
 os.makedirs('/tmp/itest/tree/sub',exist_ok=True)
-open('/tmp/itest/tree/a.txt','wb').write(b'NEEDLE-XYZ\n'*5000)
-open('/tmp/itest/tree/sub/b.txt','wb').write(b'nothing\n'*5000+b'needle-xyz\n')
-cases += [(['-ri','--','needle-xyz','/tmp/itest/tree'],None),(['-ril','--','needle-xyz','/tmp/itest/tree'],None),(['-ric','--','needle-xyz','/tmp/itest/tree'],None)]
+# large file >16K, dense mixed-case hits + adversarial near-misses
+lines=[]
+for i in range(4000):
+    lines.append(b'xx NeEdLe-XyZ yy\n')
+    lines.append(b'xx needle-xyz yy\n')
+    lines.append(b'xx NEEDLE-XYZ yy\n')
+    lines.append(b'xx needlf-xyz yy\n')
+    lines.append(b'a[b{c@d`e[f{g\n')
+    lines.append(b'A[B{C@D`E[F{G\n')
+    lines.append(b'a{b[c`d@e{g[f\n')
+open('/tmp/itest/big.txt','wb').write(b''.join(lines))
+open('/tmp/itest/tree/a.txt','wb').write(b'Allocator ALLOCATOR allocator\n'*2000)
+open('/tmp/itest/tree/sub/b.txt','wb').write(b'nothing\n'*2000+b'ALLOcator\n\x00bin allocator\n')
+cases=[
+ (['-i','--','NEEDLE-XYZ','/tmp/itest/big.txt'],None),
+ (['-i','--','needle-xyz','/tmp/itest/big.txt'],None),
+ (['-i','-c','--','NEEDLE-XYZ','/tmp/itest/big.txt'],None),
+ (['-i','-n','--','NEEDLE-XYZ','/tmp/itest/big.txt'],None),
+ (['-i','--','a[b{c@d`e','/tmp/itest/big.txt'],None),
+ (['-i','--','A[B{C@D`E','/tmp/itest/big.txt'],None),
+ (['-i','--','a{b[c`d@e','/tmp/itest/big.txt'],None),
+ (['-i','--','[b{c@','/tmp/itest/big.txt'],None),
+ (['-i','--','NE','/tmp/itest/big.txt'],None),
+ (['-i','--','n','/tmp/itest/big.txt'],None),
+ (['-ri','--','ALLOCATOR','/tmp/itest/tree'],None),
+ (['-ri','--','allocator','/media/vdb/beacon-work/sci/src'],None),
+ (['-r','--','allocator','/media/vdb/beacon-work/sci/src'],None),
+ (['-rl','--','allocator','/media/vdb/beacon-work/sci/src'],None),
+ (['-rc','--','allocator','/tmp/itest/tree'],None),
+ (['--','zzzznope','/tmp/itest/big.txt'],None),
+ (['-i','--','ZZZZNOPE','/tmp/itest/big.txt'],None),
+]
 fails=0
 for args,inp in cases:
     r=[]
     for b in (NEW,BASE):
-        p=subprocess.run([b]+args,input=inp,capture_output=True)
+        p=subprocess.run([b,'-F']+args,input=inp,capture_output=True)
         out=p.stdout
-        if '-r' in args[0]: out=b'\n'.join(sorted(out.split(b'\n')))
+        if any(a.startswith('-r') for a in args): out=b'\n'.join(sorted(out.split(b'\n')))
         r.append((p.returncode,out,p.stderr))
     if r[0]!=r[1]:
         fails+=1; print('FAIL',args,r[0][0],r[1][0],len(r[0][1]),len(r[1][1]))
 print('itest fails=',fails,'/',len(cases))
+md=set()
+for i in range(10):
+    p=subprocess.run([NEW,'-F','-r','--','allocator','/media/vdb/beacon-work/sci/src'],capture_output=True)
+    md.add(hashlib.md5(b'\n'.join(sorted(p.stdout.split(b'\n')))).hexdigest())
+print('md5 unique sorted=',len(md))
