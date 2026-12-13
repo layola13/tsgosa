@@ -1,0 +1,20 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "B_fd_close_batch",
+      "confidence": 0.6,
+      "probabilities": {
+        "A_emit_flush_slim": 0.2,
+        "B_fd_close_batch": 0.7,
+        "C_collect_spawn_overlap": 0.08,
+        "D_io_uring": 0.02
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 660,
+    "output_tokens": 61
+  }
+}

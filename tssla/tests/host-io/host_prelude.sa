@@ -5018,7 +5018,20 @@ L_PRINT:
     jmp L_ADD
 L_GREP:
     !isfiles
+    fd0 = call @openat(dfd, &name, 262144)
+    okfd0 = sge fd0, 0
+    br okfd0 -> L_FDOK, L_FDRETRY
+L_FDRETRY:
+    !okfd0
+    !fd0
     fd = call @openat(dfd, &name, 0)
+    jmp L_FDDONE2
+L_FDOK:
+    !okfd0
+    fd = add fd0, 0
+    !fd0
+    jmp L_FDDONE2
+L_FDDONE2:
     !name
     !nlen
     !ent
@@ -5058,7 +5071,18 @@ L_GREPDONE:
     !newlen
     jmp L_ADD
 L_ADD:
-    call @__ts_host_out_maybe_flush(state)
+    oflen = load state+8 as u64
+    ofbig = ugt oflen, 65536
+    !oflen
+    br ofbig -> L_DOFLUSH, L_NOFLUSH
+L_DOFLUSH:
+    !ofbig
+    call @__ts_host_out_flush(state)
+    jmp L_FLUSHDONE
+L_NOFLUSH:
+    !ofbig
+    jmp L_FLUSHDONE
+L_FLUSHDONE:
     total = load total_slot+0 as i64
     subneg = slt sub, 0
     br subneg -> L_ADDERR, L_ADDPOS
@@ -5108,9 +5132,10 @@ L_ENTRY:
     ul = call @pthread_mutex_unlock(&mutex)
     !ul
     !mutex
-    disp = call @malloc(65536)
+    blk = call @malloc(589824)
+    disp = ptr_add blk, 0
     state = alloc 40
-    obuf = call @malloc(262144)
+    obuf = ptr_add blk, 65536
     store state+0, obuf as ptr
     !obuf
     store state+8, 0 as u64
@@ -5119,7 +5144,8 @@ L_ENTRY:
     store state+24, wmutex as ptr
     !wmutex
     store state+32, 1 as u64
-    readbuf = call @malloc(262144)
+    readbuf = ptr_add blk, 327680
+    !blk
     total_slot = stack_alloc 8
     store total_slot+0, 0 as i64
     jmp L_LOOP
