@@ -1,39 +1,37 @@
-# HOTSPOTS low/-c (Sunny, 2026-12-13, muse DM 51371)
+# HOTSPOTS low/-c remaining wall (Sunny, 2026-12-13, muse group 51420)
 
-Baseline task-dense 0392b595. Dense bench (load 4.8-11.1):
-low 1.575x (sagrep ~24ms, bgrep median swung 29.5->14.5),
-high/-c 1.743x (sagrep ~27ms, bgrep 18.1->14.2).
-sagrep absolutes stable; bgrep best-case is the target.
+Baseline task-lowc 076437be: low 20.52ms 1.212x,
+high/-c 25.21ms 1.244x vs bgrep (load ~9.5).
+Startup sagrep 1.55 vs bgrep 2.26 already ahead, so
+scan-side gap ~4.3ms low / ~5.7ms -c.
 
-Code-path audit (host_prelude.sa, 100MB file):
-- grep_fd: read 256K, fstat, mmap whole file, NO
-  MAP_POPULATE / madvise. Scan faults 25k pages across
-  8 range workers.
-- low (plain emit): TWO full passes per segment -
-  rare-byte memchr scan in grep_buf_core, then post-hoc
-  memchr NUL scan in range_worker (singlephase bin
-  check), unconditional even when cnt==0 (bin flag only
-  matters when total>0 at flush). Plus worker obuf
-  alloc seglen+1MB x8.
-- high/-c: count_buf, sample >128 cand/64K -> memmem
-  path; per hit: memmem call restart + memchr NL to
-  line end + SA loop. Hit count large; per-hit call
-  overhead dominates. Rare path (memchr+memcmp) never
-  tried at this density.
-- nw=8 fixed cap; loaded box oversubscription possible.
-  SAGREP_THREADS env exists for A/B.
+C probe on box (load 6.2, fresh mmap per rep, j8,
+best/med ms): touch-only (faults) low 1.98/2.69;
+low cur memchr-z+NUL 6.13/8.32; z-only 4.77/6.62
+(NUL pass ~1.4-1.7ms); strcspn-z fused-NUL
+6.76/10.08 WORSE (glibc strcspn slower than memchr);
+pread par 18.9/26.7 dead; seqread+scan 27.7 dead;
+j16 low cur 5.18/7.54 better med.
+High -c: cur z+NL 6.69/10.90; strcspn z+NL
+8.24/12.49 worse; memmem+NL 14.7/17.8 dead;
+j16 6.28/7.73 much better med.
 
-Candidates:
-A fault/pass cut: MAP_POPULATE or madvise WILLNEED on
-  mmap; skip post NUL pass when cnt==0; (low)
-B count fastpath: force rare memchr+memcmp in count_buf
-  at higher density threshold / inline NL scan; (-c)
-C thread-count tuning for range path (measure j1/2/4/8
-  first, change cap only on evidence).
-D parallel pread into buffer instead of mmap (copy
-  100MB, avoid faults) - bigger change, fallback.
+Key: pure C scan 6-11ms vs sagrep wall 20-25ms
+(startup 1.55). Remaining wall is NOT memchr
+bandwidth: candidates (a) load-window difference
+(bench load 9.5 vs probe 6.2, bgrep same-window
+still ahead), (b) SA-layer overhead: spawn/barrier/
+join, obuf malloc seglen+1MB per worker (mmap
+threshold churn), per-hit SA loop (-c 625k hits:
+memchr+memcmp+NL memchr calls from SA code),
+segment setup/flush/write path, (c) thread cap 8
+on 8-CPU loaded box - j16 hides fault/sched
+latency in probe medians both grids.
 
-Plan: sci build running (clone 09:29); build base,
-measure low/-c absolutes + SAGREP_THREADS sweep +
-strace faults, then implement JEV pick, verify.py,
-targeted, eight-grid repeats15 vs bgrep.
+Plan: instrument first (env-gated phase timers in
+prelude: spawn/scan/flush per worker), thread cap
+sweep 8/12/16, obuf malloc size trim, -c per-hit
+call trim (SWAR NL scan / skip memcmp fast path).
+Dead ends registered: strcspn fusion, pread,
+seqread (re-confirmed), MAP_POPULATE/madvise
+(prev segment).

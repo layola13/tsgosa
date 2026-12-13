@@ -1863,12 +1863,12 @@ L_PFIN:
     br vpos -> L_VCAP, L_SYSCONF2
 L_VCAP:
     !vpos
-    vbig = sgt v, 8
+    vbig = sgt v, 16
     br vbig -> L_V8, L_VRET
 L_V8:
     !vbig
     !v
-    return 8
+    return 16
 L_VRET:
     !vbig
     return v
@@ -1938,6 +1938,29 @@ L_RARE:
     !bp
     bb32 = zext bb as i32
     !bb
+    patlo_slot = stack_alloc 8
+    store patlo_slot+0, 0 as u64
+    pathi_slot = stack_alloc 8
+    store pathi_slot+0, 0 as u64
+    plen8 = uge plen, 8
+    br plen8 -> L_PATLOAD, L_PATSKIP
+L_PATSKIP:
+    !plen8
+    jmp L_PATDONE
+L_PATLOAD:
+    !plen8
+    plo = load patbody+0 as u64
+    store patlo_slot+0, plo as u64
+    !plo
+    phoff = sub plen, 8
+    php = ptr_add patbody, phoff
+    !phoff
+    phi = load php+0 as u64
+    !php
+    store pathi_slot+0, phi as u64
+    !phi
+    jmp L_PATDONE
+L_PATDONE:
     cand_slot = stack_alloc 8
     store cand_slot+0, 0 as u64
     jmp L_RLOOP
@@ -1989,14 +2012,56 @@ L_RMISS3:
     jmp L_DONE
 L_RVERIFY:
     !fits
+    vp8 = uge plen, 8
+    br vp8 -> L_RVINLINE, L_RVMEM
+L_RVMEM:
+    !vp8
     vp = ptr_add data, cstart
     cmp = call @memcmp(&vp, &patbody, plen)
     !vp
     eq0 = eq cmp, 0
     !cmp
-    br eq0 -> L_RHIT, L_RADV
-L_RHIT:
+    br eq0 -> L_RHITM, L_RADVM
+L_RHITM:
     !eq0
+    jmp L_RHIT
+L_RADVM:
+    !eq0
+    jmp L_RADV
+L_RVINLINE:
+    !vp8
+    vpp = ptr_add data, cstart
+    vlo = load vpp+0 as u64
+    !vpp
+    plo2 = load patlo_slot+0 as u64
+    loeq = eq vlo, plo2
+    !vlo
+    !plo2
+    br loeq -> L_RVHI, L_RADV2
+L_RADV2:
+    !loeq
+    jmp L_RADV
+L_RVHI:
+    !loeq
+    vhoff = sub plen, 8
+    vhp0 = add cstart, vhoff
+    !vhoff
+    vhp = ptr_add data, vhp0
+    !vhp0
+    vhi = load vhp+0 as u64
+    !vhp
+    phi2 = load pathi_slot+0 as u64
+    hieq = eq vhi, phi2
+    !vhi
+    !phi2
+    br hieq -> L_RHIT2, L_RADV3
+L_RADV3:
+    !hieq
+    jmp L_RADV
+L_RHIT2:
+    !hieq
+    jmp L_RHIT
+L_RHIT:
     !candpos
     cnt = load cnt_slot+0 as i64
     ncnt = add cnt, 1
@@ -2029,7 +2094,6 @@ L_RNONL:
     !bb32
     jmp L_DONE
 L_RADV:
-    !eq0
     cand = load cand_slot+0 as u64
     ncand = add cand, 1
     !cand

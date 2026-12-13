@@ -1,0 +1,21 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "C_obuf_perhit_trim",
+      "confidence": 0.39,
+      "probabilities": {
+        "A_instrument_then_cut": 0.26,
+        "B_threads16": 0.0,
+        "C_obuf_perhit_trim": 0.51,
+        "D_b_c_combined": 0.23,
+        "E_accept_register": 0.0
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 881,
+    "output_tokens": 75
+  }
+}
