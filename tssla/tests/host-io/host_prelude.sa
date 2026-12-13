@@ -23,6 +23,9 @@
 @extern fstatat(dirfd: i32, &name: ptr, &buf: ptr, flags: i32) -> i32
 @extern pthread_mutex_lock(&m: ptr) -> i32
 @extern pthread_mutex_unlock(&m: ptr) -> i32
+@extern pthread_barrier_init(&b: ptr, attr: ptr, count: u32) -> i32
+@extern pthread_barrier_wait(&b: ptr) -> i32
+@extern pthread_barrier_destroy(&b: ptr) -> i32
 @extern memset(&d: ptr, c: i32, n: u64) -> ptr
 @extern sysconf(name: i32) -> i64
 @extern getenv(&name: ptr) -> ptr
@@ -2595,12 +2598,14 @@ L_ENTRY:
     data = load shared+0 as ptr
     seg = ptr_add data, start
     seglen = sub end, start
-    phase = load shared+64 as i64
-    isphase0 = eq phase, 0
-    br isphase0 -> L_PHASE0, L_PHASE1
+    p0flags = load shared+48 as i64
+    p0f3 = and p0flags, 3
+    !p0flags
+    needp0 = eq p0f3, 1
+    !p0f3
+    br needp0 -> L_PHASE0, L_PHASE1
 L_PHASE0:
-    !isphase0
-    !phase
+    !needp0
     nul = call @memchr(&seg, 0, seglen)
     isbin = ne nul, 0
     !nul
@@ -2669,19 +2674,15 @@ L_P0DONE0:
     !isn
     jmp L_P0DONE
 L_P0DONE:
-    !seg
-    !seglen
-    !start
-    !end
-    !ep
-    !results
-    !data
-    !wid
-    !shared
-    return 0
+    barrier = ptr_add shared, 176
+    bw = call @pthread_barrier_wait(&barrier)
+    !bw
+    !barrier
+    jmp L_PHASE1B
 L_PHASE1:
-    !isphase0
-    !phase
+    !needp0
+    jmp L_PHASE1B
+L_PHASE1B:
     nw = load shared+56 as u64
     bin_slot = stack_alloc 8
     store bin_slot+0, 0 as i64
@@ -3009,17 +3010,36 @@ L_EDONE:
     cwp0 = and flags, 3
     cwp0run = eq cwp0, 1
     !cwp0
-    br cwp0run -> L_CWP0RUN, L_CWP0SKIP
-L_CWP0RUN:
+    br cwp0run -> L_BINIT, L_BSKIP
+L_BINIT:
     !cwp0run
-    call @__ts_host_range_run(shared, nw)
-    jmp L_CWP1
-L_CWP0SKIP:
+    barrier = ptr_add shared, 176
+    nwu32 = trunc nw as u32
+    bi = call @pthread_barrier_init(&barrier, 0, nwu32)
+    !bi
+    !nwu32
+    !barrier
+    jmp L_RUN1
+L_BSKIP:
     !cwp0run
-    jmp L_CWP1
-L_CWP1:
-    store shared+64, 1 as i64
+    jmp L_RUN1
+L_RUN1:
     call @__ts_host_range_run(shared, nw)
+    cwp1 = and flags, 3
+    cwp1run = eq cwp1, 1
+    !cwp1
+    br cwp1run -> L_BDESTROY, L_BDONE
+L_BDESTROY:
+    !cwp1run
+    barrier2 = ptr_add shared, 176
+    bd = call @pthread_barrier_destroy(&barrier2)
+    !bd
+    !barrier2
+    jmp L_BDONE2
+L_BDONE:
+    !cwp1run
+    jmp L_BDONE2
+L_BDONE2:
     tot_slot = stack_alloc 8
     store tot_slot+0, 0 as i64
     bin_slot = stack_alloc 8
