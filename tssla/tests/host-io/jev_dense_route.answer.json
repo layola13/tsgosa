@@ -1,0 +1,20 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "C_both",
+      "confidence": 0.28,
+      "probabilities": {
+        "A_emit_fastpath": 0.45,
+        "B_worker_buf_presize": 0.08,
+        "C_both": 0.46,
+        "D_icase_rare": 0.01
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 744,
+    "output_tokens": 61
+  }
+}
