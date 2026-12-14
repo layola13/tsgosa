@@ -24897,6 +24897,30 @@ L_RETGO:
 
 @__ts_host_range_worker(shared: ptr) -> i32:
 L_ENTRY:
+    dflags = load shared+48 as i64
+    dplain = and dflags, 15
+    !dflags
+    br dplain -> L_OLDGO, L_DYNCHK
+L_DYNCHK:
+    !dplain
+    dns = load shared+112 as u64
+    dnw = load shared+56 as u64
+    dmore = ugt dns, dnw
+    !dns
+    !dnw
+    br dmore -> L_DYNON, L_OLDGO2
+L_DYNON:
+    !dmore
+    dr = call @__ts_host_range_worker_dyn(shared)
+    !shared
+    return dr
+L_OLDGO2:
+    !dmore
+    jmp L_OLDGO3
+L_OLDGO:
+    !dplain
+    jmp L_OLDGO3
+L_OLDGO3:
     mutex = ptr_add shared, 128
     lk = call @pthread_mutex_lock(&mutex)
     !lk
@@ -25174,6 +25198,193 @@ L_SPDONE:
     !shared
     return 0
 
+
+@__ts_host_range_worker_dyn(shared: ptr) -> i32:
+L_ENTRY:
+    wstate = alloc 56
+    store wstate+40, -1 as i64
+    store wstate+48, 0 as u64
+    wobuf_slot = stack_alloc 8
+    store wobuf_slot+0, 0 as u64
+    wcap_slot = stack_alloc 8
+    store wcap_slot+0, 0 as u64
+    jmp L_CLAIM
+L_CLAIM:
+    mutex = ptr_add shared, 128
+    lk = call @pthread_mutex_lock(&mutex)
+    !lk
+    idx = load shared+120 as u64
+    ns = load shared+112 as u64
+    more = ult idx, ns
+    !ns
+    br more -> L_TAKE, L_NOMORE
+L_NOMORE:
+    !more
+    !idx
+    ul0 = call @pthread_mutex_unlock(&mutex)
+    !ul0
+    !mutex
+    !shared
+    !wstate
+    return 0
+L_TAKE:
+    !more
+    nidx = add idx, 1
+    store shared+120, nidx as u64
+    !nidx
+    ul = call @pthread_mutex_unlock(&mutex)
+    !ul
+    !mutex
+    ranges = load shared+72 as ptr
+    roff = mul idx, 16
+    rp = ptr_add ranges, roff
+    !roff
+    start = load rp+0 as u64
+    end = load rp+8 as u64
+    !rp
+    !ranges
+    results = load shared+80 as ptr
+    eoff = mul idx, 32
+    ep = ptr_add results, eoff
+    !eoff
+    !results
+    !idx
+    data = load shared+0 as ptr
+    seg = ptr_add data, start
+    seglen = sub end, start
+    !data
+    !start
+    !end
+    capv = add seglen, 1048576
+    wobuf = load wobuf_slot+0 as ptr
+    wcap = load wcap_slot+0 as u64
+    needalloc = eq wobuf, 0
+    br needalloc -> L_ALLOC, L_HAVEBUF
+L_ALLOC:
+    !needalloc
+    !wobuf
+    !wcap
+    nwobuf = call @malloc(capv)
+    store wobuf_slot+0, nwobuf as ptr
+    !nwobuf
+    store wcap_slot+0, capv as u64
+    !capv
+    jmp L_SETSTATE
+L_HAVEBUF:
+    !needalloc
+    smallcap = ult wcap, capv
+    br smallcap -> L_GROWBUF, L_KEEPBUF
+L_GROWBUF:
+    !smallcap
+    !wobuf
+    !wcap
+    gwobuf = call @malloc(capv)
+    store wobuf_slot+0, gwobuf as ptr
+    !gwobuf
+    store wcap_slot+0, capv as u64
+    !capv
+    jmp L_SETSTATE
+L_KEEPBUF:
+    !smallcap
+    !wobuf
+    store wcap_slot+0, wcap as u64
+    !wcap
+    !capv
+    jmp L_SETSTATE
+L_SETSTATE:
+    fobuf = load wobuf_slot+0 as ptr
+    store wstate+0, fobuf as ptr
+    !fobuf
+    store wstate+8, 0 as u64
+    fcap = load wcap_slot+0 as u64
+    store wstate+16, fcap as u64
+    !fcap
+    store wstate+24, 0 as u64
+    store wstate+32, 1 as u64
+    pathbody = load shared+88 as ptr
+    pathlen = load shared+96 as u64
+    pat = load shared+16 as ptr
+    prefbody = load shared+24 as ptr
+    preflen = load shared+32 as u64
+    prefcolon = load shared+40 as i64
+    flags2raw = load shared+48 as i64
+    flags2 = add flags2raw, 16
+    !flags2raw
+    cnt = call @__ts_host_grep_buf_core(seg, seglen, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags2, wstate, 1, 0, 0)
+    !pathbody
+    !pathlen
+    !pat
+    !prefbody
+    !preflen
+    !prefcolon
+    !flags2
+    gobuf = load wstate+0 as ptr
+    store wobuf_slot+0, gobuf as ptr
+    !gobuf
+    gcap = load wstate+16 as u64
+    store wcap_slot+0, gcap as u64
+    !gcap
+    rstate = alloc 56
+    olen = load wstate+8 as u64
+    store rstate+8, olen as u64
+    binv = load wstate+24 as u64
+    store rstate+24, binv as u64
+    !binv
+    store rstate+32, 1 as u64
+    store rstate+40, -1 as i64
+    store rstate+48, 0 as u64
+    small = ule olen, 65536
+    br small -> L_COPYOUT, L_HANDOVER
+L_COPYOUT:
+    !small
+    csz = add olen, 1
+    cbuf = call @malloc(csz)
+    store rstate+0, cbuf as ptr
+    store rstate+16, csz as u64
+    !csz
+    srcbuf = load wobuf_slot+0 as ptr
+    cp = call @memcpy(&cbuf, &srcbuf, olen)
+    !cp
+    !cbuf
+    !srcbuf
+    !olen
+    jmp L_CNT
+L_HANDOVER:
+    !small
+    !olen
+    hobuf = load wobuf_slot+0 as ptr
+    store rstate+0, hobuf as ptr
+    !hobuf
+    hcap = load wcap_slot+0 as u64
+    store rstate+16, hcap as u64
+    !hcap
+    store wobuf_slot+0, 0 as u64
+    store wcap_slot+0, 0 as u64
+    jmp L_CNT
+L_CNT:
+    cntneg = slt cnt, 0
+    br cntneg -> L_CNTDEC, L_CNTPLAIN
+L_CNTDEC:
+    !cntneg
+    store ep+8, 1 as i64
+    cnt2 = sub -1, cnt
+    !cnt
+    store ep+0, cnt2 as i64
+    !cnt2
+    jmp L_CNTDONE
+L_CNTPLAIN:
+    !cntneg
+    store ep+0, cnt as i64
+    !cnt
+    jmp L_CNTDONE
+L_CNTDONE:
+    store ep+24, rstate as ptr
+    !rstate
+    !ep
+    !seg
+    !seglen
+    jmp L_CLAIM
+
 @const TSC_RANGE_VT = vtable { call = @__ts_host_range_worker }
 
 @ffi_wrapper __ts_host_range_spawn(shared: ptr) -> i32:
@@ -25247,9 +25458,9 @@ L_DONE:
     !nw
     return
 
-@__ts_host_grep_buf_par(data: ptr, dlen: u64, pathbody: ptr, pathlen: u64, pat: ptr, prefbody: ptr, preflen: u64, prefcolon: i64, flags: i64, state: ptr, nw: u64) -> i64:
+@__ts_host_grep_buf_par(data: ptr, dlen: u64, pathbody: ptr, pathlen: u64, pat: ptr, prefbody: ptr, preflen: u64, prefcolon: i64, flags: i64, state: ptr, nw: u64, ns: u64) -> i64:
 L_ENTRY:
-    rbytes = mul nw, 16
+    rbytes = mul ns, 16
     ranges = alloc rbytes
     !rbytes
     i_slot = stack_alloc 8
@@ -25257,7 +25468,7 @@ L_ENTRY:
     jmp L_RLOOP
 L_RLOOP:
     i = load i_slot+0 as u64
-    more = ult i, nw
+    more = ult i, ns
     br more -> L_RBODY, L_RDONE
 L_RBODY:
     !more
@@ -25321,14 +25532,14 @@ L_RDONE:
     jmp L_ELOOP
 L_ELOOP:
     ei = load i_slot+0 as u64
-    emore = ult ei, nw
+    emore = ult ei, ns
     br emore -> L_EBODY, L_EDONE
 L_EBODY:
     !emore
     eoff = mul ei, 16
     ep = ptr_add ranges, eoff
     !eoff
-    last = sub nw, 1
+    last = sub ns, 1
     islast = eq ei, last
     !last
     br islast -> L_ELAST, L_ENEXT
@@ -25358,7 +25569,7 @@ L_ENEXT2:
 L_EDONE:
     !emore
     !ei
-    ebytes = mul nw, 32
+    ebytes = mul ns, 32
     results = alloc ebytes
     ms = call @memset(&results, 0, ebytes)
     !ebytes
@@ -25379,6 +25590,8 @@ L_EDONE:
     store shared+80, results as ptr
     store shared+88, pathbody as ptr
     store shared+96, pathlen as u64
+    store shared+112, ns as u64
+    store shared+120, 0 as u64
     cwp0 = and flags, 3
     cwp0run = eq cwp0, 1
     !cwp0
@@ -25420,7 +25633,7 @@ L_BDONE2:
     jmp L_FLOOP
 L_FLOOP:
     fi = load i_slot+0 as u64
-    fmore = ult fi, nw
+    fmore = ult fi, ns
     br fmore -> L_FBODY, L_FDONE
 L_FBODY:
     !fmore
@@ -25485,7 +25698,7 @@ L_SPOUT:
     jmp L_SPOLOOP
 L_SPOLOOP:
     spi = load i_slot+0 as u64
-    spmore = ult spi, nw
+    spmore = ult spi, ns
     br spmore -> L_SPOBODY, L_SPODONE
 L_SPOBODY:
     !spmore
@@ -25568,6 +25781,7 @@ L_RET:
     !flags
     !state
     !nw
+    !ns
     return total
 
 @__ts_host_grep_buf(data: ptr, dlen: u64, pathbody: ptr, pathlen: u64, pat: ptr, prefbody: ptr, preflen: u64, prefcolon: i64, flags: i64, state: ptr) -> i64:
@@ -25599,12 +25813,12 @@ L_NWCAPDONE3:
 L_NWCAP7:
     !plain7
     nwc0 = load nwcap_slot+0 as u64
-    over7 = ugt nwc0, 7
+    over7 = ugt nwc0, 8
     !nwc0
     br over7 -> L_NWSET7, L_NWCAPDONE2
 L_NWSET7:
     !over7
-    store nwcap_slot+0, 7 as u64
+    store nwcap_slot+0, 8 as u64
     jmp L_NWCAPDONE
 L_NWCAPDONE2:
     !over7
@@ -25616,14 +25830,50 @@ L_NWCAPDONE:
 L_USENW2:
     !over
     !nwcapu
-    r = call @__ts_host_grep_buf_par(data, dlen, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags, state, maxnw)
+    store nwcap_slot+0, maxnw as u64
     !maxnw
-    jmp L_RET
+    jmp L_NSCALC
 L_USENW:
     !over
     !maxnw
-    r = call @__ts_host_grep_buf_par(data, dlen, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags, state, nwcapu)
-    !nwcapu
+    jmp L_NSCALC
+L_NSCALC:
+    nwv = load nwcap_slot+0 as u64
+    ns_slot = stack_alloc 8
+    store ns_slot+0, nwv as u64
+    plain15 = and flags, 15
+    br plain15 -> L_NSSTATIC, L_NSDYN
+L_NSSTATIC:
+    !plain15
+    jmp L_PARGO
+L_NSDYN:
+    !plain15
+    ns0 = udiv dlen, 2097152
+    nslow = ule ns0, nwv
+    br nslow -> L_NSKEEP, L_NSCHKHI
+L_NSKEEP:
+    !nslow
+    !ns0
+    jmp L_PARGO
+L_NSCHKHI:
+    !nslow
+    nshi = ugt ns0, 64
+    br nshi -> L_NSCAP64, L_NSSET
+L_NSCAP64:
+    !nshi
+    !ns0
+    store ns_slot+0, 64 as u64
+    jmp L_PARGO
+L_NSSET:
+    !nshi
+    store ns_slot+0, ns0 as u64
+    !ns0
+    jmp L_PARGO
+L_PARGO:
+    nsv = load ns_slot+0 as u64
+    r = call @__ts_host_grep_buf_par(data, dlen, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags, state, nwv, nsv)
+    !nsv
+    !nwv
     jmp L_RET
 L_SERIAL3:
     !nwpos

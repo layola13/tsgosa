@@ -1,0 +1,20 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "A_dynamic_chunk_claim",
+      "confidence": 0.55,
+      "probabilities": {
+        "A_dynamic_chunk_claim": 0.66,
+        "B_window_obuf_trim": 0.15,
+        "C_nw8_plain": 0.01,
+        "D_both_ab": 0.18
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 1083,
+    "output_tokens": 62
+  }
+}
