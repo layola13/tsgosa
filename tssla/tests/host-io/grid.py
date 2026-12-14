@@ -1,12 +1,5 @@
-import os,statistics,subprocess,time,sys
-os.chdir("/media/vdb/sunny/sagrep-symlink")
-if not os.path.exists("tree5000"):
-    for d in range(50):
-        os.makedirs(f"tree5000/d{d:02d}",exist_ok=True)
-        for f in range(100):
-            hit=(f%10==0)
-            lines=[b"needle-xyz here\n" if hit and i==0 else b"lorem ipsum dolor sit amet\n" for i in range(5)]
-            open(f"tree5000/d{d:02d}/f{f:03d}.txt","wb").write(b"".join(lines))
+import os,statistics,subprocess,sys,time
+os.chdir("/media/vdb/sunny/sagrep-highi")
 def ab(label,cases,reps=15):
     ts={k:[] for k in cases}
     for i in range(reps+3):
@@ -18,11 +11,15 @@ B=["/tmp/bgrep","-F","--no-config","--no-unicode","--color=never","--no-heading"
 SCI="/media/vdb/beacon-work/sci/src"
 S=[sys.argv[2] if len(sys.argv)>2 else "./sagrep"]; BASE=["./sagrep-base"]
 rounds=int(sys.argv[1]) if len(sys.argv)>1 else 2
+only=sys.argv[3] if len(sys.argv)>3 else ""
 for r in range(rounds):
+    if only in ("","hi"):
+        ab("high",{"sa":S+["-F","--","needle-xyz","high.txt"],"base":BASE+["-F","--","needle-xyz","high.txt"],"bg":B+["--","needle-xyz","high.txt"]},31)
+        ab("-i",{"sa":S+["-F","-i","--","NEEDLE-XYZ","high.txt"],"base":BASE+["-F","-i","--","NEEDLE-XYZ","high.txt"],"bg":B+["-i","--","NEEDLE-XYZ","high.txt"]},31)
+    if only=="hi":
+        continue
     ab("low",{"sa":S+["-F","--","needle-xyz","low.txt"],"bg":B+["--","needle-xyz","low.txt"]},31)
-    ab("high",{"sa":S+["-F","--","needle-xyz","high.txt"],"bg":B+["--","needle-xyz","high.txt"]})
-    ab("-c",{"sa":S+["-F","-c","--","needle-xyz","high.txt"],"base":BASE+["-F","-c","--","needle-xyz","high.txt"],"bg":B+["-c","--","needle-xyz","high.txt"]},31)
-    ab("-i",{"sa":S+["-F","-i","--","NEEDLE-XYZ","high.txt"],"bg":B+["-i","--","NEEDLE-XYZ","high.txt"]})
+    ab("-c",{"sa":S+["-F","-c","--","needle-xyz","high.txt"],"bg":B+["-c","--","needle-xyz","high.txt"]},31)
     ab("sci-r",{"sa":S+["-F","-r","--","allocator",SCI],"bg":B+["--hidden","--no-ignore","--with-filename","-j","8","--","allocator",SCI]})
     ab("5000-r",{"sa":S+["-F","-r","--","needle-xyz","tree5000"],"bg":B+["--hidden","--no-ignore","--with-filename","-j","8","--","needle-xyz","tree5000"]},31)
     ab("-l",{"sa":S+["-F","-l","-r","--","allocator",SCI],"bg":B+["--hidden","--no-ignore","-l","-j","8","--","allocator",SCI]})
