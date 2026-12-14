@@ -21470,22 +21470,43 @@ L_AVDONE:
 @__ts_host_is_dir(path: ptr) -> i64:
 L_ENTRY:
     plen = load path+0 as u64
+    csz = add plen, 1
+    cpath = alloc csz
+    !csz
     body = ptr_add path, 8
-    hslot = stack_alloc 8
-    st = call @sa_std_fs_metadata(&body, plen, &hslot)
+    cp = call @memcpy(&cpath, &body, plen)
+    !cp
     !body
+    endp = ptr_add cpath, plen
+    z8 = trunc 0 as u8
+    store endp+0, z8 as u8
+    !z8
+    !endp
     !plen
+    statbuf = stack_alloc 144
+    st = call @fstatat(-100, &cpath, &statbuf, 0)
+    !cpath
     ok = eq st, 0
     !st
     br ok -> L_META, L_NO
 L_META:
     !ok
-    meta = load hslot+0 as u64
-    isd = call @sa_fs_metadata_is_directory(meta)
-    r = zext isd as i64
+    mode32 = load statbuf+24 as u32
+    modev = zext mode32 as u64
+    !mode32
+    fmt = and modev, 61440
+    !modev
+    isd = eq fmt, 16384
+    !fmt
+    br isd -> L_YES, L_NOTDIR
+L_YES:
     !isd
     !path
-    return r
+    return 1
+L_NOTDIR:
+    !isd
+    !path
+    return 0
 L_NO:
     !ok
     !path

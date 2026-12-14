@@ -1,0 +1,20 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "A_isdir_follow_root_only",
+      "confidence": 1.0,
+      "probabilities": {
+        "A_isdir_follow_root_only": 1.0,
+        "B_follow_internal_files": 0.0,
+        "C_follow_all_R_semantics": 0.0,
+        "D_ts_side_probe": 0.0
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 1034,
+    "output_tokens": 67
+  }
+}
