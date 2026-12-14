@@ -1,14 +1,16 @@
-# HOTSPOTS sagrep pread plain fault layer (Sunny, 2026-12-14, muse 53265)
-Base task-lowrw 7e7511c9 binary, sala 481cfd71. Hotspots relay 53279,
-JEV relay 53280: B_mmap_nominal_fix 0.54 (conf 0.39; A_pread 0.30,
-C_both 0.16); shipped pread by measurement, B as control.
-25027 load~2, low reps31 median/min: sa-base 13.0/11.2-11.7 vs bg
-10.4/9.1-9.4. C probe (rare+NUL memchr, nw8): mmap static8
-13.0/10.8, mmap dyn true 2MB 10.7/9.3, 1MB 10.7/9.3; pread dyn
-2MB 16.2/11.7, 1MB 11.6/9.6, 512K 9.9/6.3, 256K 8.8/6.5,
-128K 6.9/5.2, 96K 6.5/4.8, 64K 7.3/5.7. Finding: lowrw dyn
-ranges nominal=dlen*i/nw not /ns, shards past nw empty; dyn was
-effectively nw static shards (gain from nw8+reuse).
-Layer: mmap fault path + static-shard tail; pread small shards
-remove both. SA risks: per-shard core overhead, emit handover
-malloc churn (high), align-window copy volume.
+# HOTSPOTS sagrep -c count layer (Sunny, 2026-12-14, muse 53312)
+Base task-pread 93221bdf binary, sala 916b5129. Hotspots relay
+53317, JEV relay 53318: A_pread_extend_count 0.69 (conf 0.59;
+C_both 0.31, B/D 0).
+25027 load~1.9-2.6, interleaved reps31 median/min ms:
+-c base 18.19/15.59, 18.17/15.43 vs bg 14.26/12.65, 14.92/12.15;
+-c miss base 22.40/18.95, 20.55/14.44 vs bg 12.11/10.21,
+10.84/9.55; low-c base 17.24/13.63, 17.49/13.23 vs bg
+11.67/10.20, 12.58/10.47; plain high base wins bg.
+Miss also slow => scan/fault layer dominates, not only per-hit.
+Minor faults -c: sa 2177 vs bg 518 (mmap vs pread chunks).
+count_buf per-hit chain (rare memchr+verify+NL memchr, 625k
+hits) second layer; SWAR-NL/MADV dead ends registered earlier.
+Route A: pread gate extend pure -c (flags&15==2), shard A/B
+128/256/512K, final emit replicate grep_buf_par (pref:count,
+no bin notice). If still loses, add B count_buf trim.

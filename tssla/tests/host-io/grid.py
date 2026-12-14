@@ -1,5 +1,5 @@
 import os,statistics,subprocess,time,sys
-os.chdir("/media/vdb/sunny/sagrep-pread")
+os.chdir("/media/vdb/sunny/sagrep-count")
 if not os.path.exists("tree5000"):
     for d in range(50):
         os.makedirs(f"tree5000/d{d:02d}",exist_ok=True)
@@ -16,12 +16,12 @@ def ab(label,cases,reps=15):
     print(label,"load",[round(x,2) for x in os.getloadavg()]," ".join(f"{k}={statistics.median(v):.2f}/{min(v):.2f}" for k,v in ts.items()),flush=True)
 B=["/tmp/bgrep","-F","--no-config","--no-unicode","--color=never","--no-heading"]
 SCI="/media/vdb/beacon-work/sci/src"
-S=["./sagrep-pread128ca"]; BASE=["./sagrep-base"]
+S=[sys.argv[2] if len(sys.argv)>2 else "./sagrep-count128"]; BASE=["./sagrep-base"]
 rounds=int(sys.argv[1]) if len(sys.argv)>1 else 2
 for r in range(rounds):
-    ab("low",{"sa":S+["-F","--","needle-xyz","low.txt"],"base":BASE+["-F","--","needle-xyz","low.txt"],"bg":B+["--","needle-xyz","low.txt"]},31)
-    ab("high",{"sa":S+["-F","--","needle-xyz","high.txt"],"base":BASE+["-F","--","needle-xyz","high.txt"],"bg":B+["--","needle-xyz","high.txt"]})
-    ab("-c",{"sa":S+["-F","-c","--","needle-xyz","high.txt"],"bg":B+["-c","--","needle-xyz","high.txt"]})
+    ab("low",{"sa":S+["-F","--","needle-xyz","low.txt"],"bg":B+["--","needle-xyz","low.txt"]},31)
+    ab("high",{"sa":S+["-F","--","needle-xyz","high.txt"],"bg":B+["--","needle-xyz","high.txt"]})
+    ab("-c",{"sa":S+["-F","-c","--","needle-xyz","high.txt"],"base":BASE+["-F","-c","--","needle-xyz","high.txt"],"bg":B+["-c","--","needle-xyz","high.txt"]},31)
     ab("-i",{"sa":S+["-F","-i","--","NEEDLE-XYZ","high.txt"],"bg":B+["-i","--","NEEDLE-XYZ","high.txt"]})
     ab("sci-r",{"sa":S+["-F","-r","--","allocator",SCI],"bg":B+["--hidden","--no-ignore","--with-filename","-j","8","--","allocator",SCI]})
     ab("5000-r",{"sa":S+["-F","-r","--","needle-xyz","tree5000"],"bg":B+["--hidden","--no-ignore","--with-filename","-j","8","--","needle-xyz","tree5000"]},31)
