@@ -26592,7 +26592,7 @@ L_CWBINCHK:
     cwnul = call @memchr(&data, 0, dlen)
     cwisbin = ne cwnul, 0
     !cwnul
-    br cwisbin -> L_CWBINTRUNC, L_CWBINOK
+    br cwisbin -> L_CWBINTRUNC2, L_CWBINOK
 L_CWBINOK:
     !cwisbin
     !cwsaved
@@ -26602,10 +26602,22 @@ L_CWDEC:
     cwcnt = sub -1, r
     !r
     r = add cwcnt, 0
+    cwpos = sgt cwcnt, 0
     !cwcnt
-    jmp L_CWBINTRUNC
-L_CWBINTRUNC:
+    br cwpos -> L_CWBINTRUNC, L_CWBINSKIP
+L_CWBINSKIP:
+    !cwpos
+    store state+8, cwsaved as u64
+    !cwsaved
+    jmp L_RET
+L_CWBINTRUNC2:
     !cwisbin
+    store state+8, cwsaved as u64
+    !cwsaved
+    call @__ts_host_bin_notice(state, pathbody, pathlen)
+    jmp L_RET
+L_CWBINTRUNC:
+    !cwpos
     store state+8, cwsaved as u64
     !cwsaved
     call @__ts_host_bin_notice(state, pathbody, pathlen)
@@ -27747,8 +27759,20 @@ L_RDEC:
     rcnt = sub -1, rr
     !rr
     sub = add rcnt, 0
+    rpos = sgt rcnt, 0
     !rcnt
-    jmp L_RBINTRUNC2
+    br rpos -> L_RBINTRUNC3, L_RBINSKIP
+L_RBINSKIP:
+    !rpos
+    store state+8, rsaved as u64
+    !rsaved
+    jmp L_GREPDONE
+L_RBINTRUNC3:
+    !rpos
+    store state+8, rsaved as u64
+    !rsaved
+    call @__ts_host_bin_notice(state, disp, newlen)
+    jmp L_GREPDONE
 L_RBINTRUNC:
     !risbin
     jmp L_RBINTRUNC2
@@ -28125,8 +28149,20 @@ L_RDEC:
     rcnt = sub -1, rr
     !rr
     sub = add rcnt, 0
+    rpos = sgt rcnt, 0
     !rcnt
-    jmp L_RBINTRUNC2
+    br rpos -> L_RBINTRUNC3, L_RBINSKIP
+L_RBINSKIP:
+    !rpos
+    store state+8, rsaved as u64
+    !rsaved
+    jmp L_GREPDONE
+L_RBINTRUNC3:
+    !rpos
+    store state+8, rsaved as u64
+    !rsaved
+    call @__ts_host_bin_notice(state, sbody, slen)
+    jmp L_GREPDONE
 L_RBINTRUNC:
     !risbin
     jmp L_RBINTRUNC2

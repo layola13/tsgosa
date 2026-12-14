@@ -97,7 +97,9 @@ function main(): void {
           else if (ch === "c") optC = true;
           else if (ch === "i") optI = true;
           else if (ch === "l") optL = true;
-          else if (ch === "r" || ch === "R") optR = true;
+          else if (ch === "r") optR = true;
+          // -R (follow internal symlinks) not implemented: loud
+          // reject via unsupported-option path below (JEV B).
           else {
             hostEprint("sagrep: unsupported option -- '" + ch + "'\n");
             hostExit(2);
@@ -134,7 +136,9 @@ function main(): void {
     const r = hostGrepStdin(pattern, "", flags());
     hostExit(r > 0 ? 0 : 1);
   }
-  const multi = paths.length > 1 || optR;
+  // GNU: filename prefix iff >1 operand; -r single file/stdin
+  // operand gets no prefix (walked dir files prefix in hostWalk).
+  const multi = paths.length > 1;
   for (let k = 0; k < paths.length; k++) {
     const p = paths[k];
     if (hostIsDir(p)) {

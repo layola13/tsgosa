@@ -1,0 +1,19 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "B_reject_R_loud",
+      "confidence": 0.97,
+      "probabilities": {
+        "A_implement_R_follow": 0.02,
+        "B_reject_R_loud": 0.98,
+        "C_keep_R_as_r": 0.0
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 1022,
+    "output_tokens": 57
+  }
+}
