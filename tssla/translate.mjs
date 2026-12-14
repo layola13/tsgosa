@@ -21197,6 +21197,7 @@ const HOST_PRELUDE = `
 @extern malloc(n: u64) -> ptr
 @extern getenv(&name: ptr) -> ptr
 @extern fcntl(fd: i32, cmd: i32, arg: i64) -> i32
+@extern lseek(fd: i32, off: i64, whence: i32) -> i64
 
 @__ts_host_str_from(data: ptr, len: u64) -> ptr:
 L_ENTRY:
@@ -26434,6 +26435,14 @@ L_GREPERR:
     jmp L_ADD
 L_GREPGO:
     !okfd2
+    rn = call @read(fd, &readbuf, 262144)
+    rfull = eq rn, 262144
+    br rfull -> L_RFULL, L_RFAST
+L_RFULL:
+    !rfull
+    !rn
+    lsk = call @lseek(fd, 0, 0)
+    !lsk
     isl = and flags, 8
     islv = ne isl, 0
     !isl
@@ -26452,6 +26461,108 @@ L_COLON:
     preflen9 = add newlen, 1
     sub = call @__ts_host_grep_fd(fd, disp, newlen, pat, disp, preflen9, 0, flags, state, readbuf, 262144)
     !preflen9
+    jmp L_GREPDONE
+L_RFAST:
+    !rfull
+    rpos = sgt rn, 0
+    br rpos -> L_RLEN, L_RZERO
+L_RZERO:
+    !rpos
+    !rn
+    rlen = add 0, 0
+    jmp L_RPREF
+L_RLEN:
+    !rpos
+    rlen = bitcast rn as u64
+    !rn
+    jmp L_RPREF
+L_RPREF:
+    isl2 = and flags, 8
+    islv2 = ne isl2, 0
+    !isl2
+    br islv2 -> L_RNOCOLON, L_RCOLON
+L_RNOCOLON:
+    !islv2
+    rpreflen = add newlen, 0
+    jmp L_RDEFERCHK
+L_RCOLON:
+    !islv2
+    rcolonp = ptr_add disp, newlen
+    rcolonb = trunc 58 as u8
+    store rcolonp+0, rcolonb as u8
+    !rcolonb
+    !rcolonp
+    rpreflen = add newlen, 1
+    jmp L_RDEFERCHK
+L_RDEFERCHK:
+    rcl = and flags, 10
+    br rcl -> L_RCORE0, L_RDEFER
+L_RCORE0:
+    !rcl
+    sub = call @__ts_host_grep_buf_core(readbuf, rlen, disp, newlen, pat, disp, rpreflen, 0, flags, state, 1, -1, 1)
+    !rlen
+    !rpreflen
+    jmp L_GREPDONE
+L_RDEFER:
+    !rcl
+    rsaved = load state+8 as u64
+    rf3 = and flags, 3
+    rplain = eq rf3, 0
+    !rf3
+    br rplain -> L_RF16, L_RPLAIN0
+L_RF16:
+    !rplain
+    rflags = add flags, 16
+    jmp L_RCORE
+L_RPLAIN0:
+    !rplain
+    rflags = add flags, 0
+    jmp L_RCORE
+L_RCORE:
+    rr = call @__ts_host_grep_buf_core(readbuf, rlen, disp, newlen, pat, disp, rpreflen, 0, rflags, state, 1, 0, 1)
+    !rflags
+    !rpreflen
+    rrneg = slt rr, 0
+    br rrneg -> L_RDEC, L_RPOSCHK
+L_RPOSCHK:
+    !rrneg
+    rrcntpos = sgt rr, 0
+    br rrcntpos -> L_RBINCHK, L_RDEFERDONE
+L_RDEFERDONE:
+    !rrcntpos
+    !rsaved
+    !rlen
+    sub = add rr, 0
+    !rr
+    jmp L_GREPDONE
+L_RBINCHK:
+    !rrcntpos
+    rnul = call @memchr(&readbuf, 0, rlen)
+    !rlen
+    risbin = ne rnul, 0
+    !rnul
+    br risbin -> L_RBINTRUNC, L_RBINOK
+L_RBINOK:
+    !risbin
+    !rsaved
+    sub = add rr, 0
+    !rr
+    jmp L_GREPDONE
+L_RDEC:
+    !rrneg
+    !rlen
+    rcnt = sub -1, rr
+    !rr
+    sub = add rcnt, 0
+    !rcnt
+    jmp L_RBINTRUNC2
+L_RBINTRUNC:
+    !risbin
+    jmp L_RBINTRUNC2
+L_RBINTRUNC2:
+    store state+8, rsaved as u64
+    !rsaved
+    call @__ts_host_bin_notice(state, disp, newlen)
     jmp L_GREPDONE
 L_GREPDONE:
     cl2 = call @close(fd)
@@ -26652,6 +26763,14 @@ L_GREPERR:
     jmp L_ADD
 L_GREPGO:
     !okfd
+    rn = call @read(fd, &readbuf, 262144)
+    rfull = eq rn, 262144
+    br rfull -> L_RFULL, L_RFAST
+L_RFULL:
+    !rfull
+    !rn
+    lsk = call @lseek(fd, 0, 0)
+    !lsk
     isl = and flags, 8
     islv = ne isl, 0
     !isl
@@ -26670,6 +26789,108 @@ L_COLON:
     preflen9 = add slen, 1
     sub = call @__ts_host_grep_fd(fd, disp, slen, pat, disp, preflen9, 0, flags, state, readbuf, 262144)
     !preflen9
+    jmp L_GREPDONE
+L_RFAST:
+    !rfull
+    rpos = sgt rn, 0
+    br rpos -> L_RLEN, L_RZERO
+L_RZERO:
+    !rpos
+    !rn
+    rlen = add 0, 0
+    jmp L_RPREF
+L_RLEN:
+    !rpos
+    rlen = bitcast rn as u64
+    !rn
+    jmp L_RPREF
+L_RPREF:
+    isl2 = and flags, 8
+    islv2 = ne isl2, 0
+    !isl2
+    br islv2 -> L_RNOCOLON, L_RCOLON
+L_RNOCOLON:
+    !islv2
+    rpreflen = add slen, 0
+    jmp L_RDEFERCHK
+L_RCOLON:
+    !islv2
+    rcolonp = ptr_add disp, slen
+    rcolonb = trunc 58 as u8
+    store rcolonp+0, rcolonb as u8
+    !rcolonb
+    !rcolonp
+    rpreflen = add slen, 1
+    jmp L_RDEFERCHK
+L_RDEFERCHK:
+    rcl = and flags, 10
+    br rcl -> L_RCORE0, L_RDEFER
+L_RCORE0:
+    !rcl
+    sub = call @__ts_host_grep_buf_core(readbuf, rlen, disp, slen, pat, disp, rpreflen, 0, flags, state, 1, -1, 1)
+    !rlen
+    !rpreflen
+    jmp L_GREPDONE
+L_RDEFER:
+    !rcl
+    rsaved = load state+8 as u64
+    rf3 = and flags, 3
+    rplain = eq rf3, 0
+    !rf3
+    br rplain -> L_RF16, L_RPLAIN0
+L_RF16:
+    !rplain
+    rflags = add flags, 16
+    jmp L_RCORE
+L_RPLAIN0:
+    !rplain
+    rflags = add flags, 0
+    jmp L_RCORE
+L_RCORE:
+    rr = call @__ts_host_grep_buf_core(readbuf, rlen, disp, slen, pat, disp, rpreflen, 0, rflags, state, 1, 0, 1)
+    !rflags
+    !rpreflen
+    rrneg = slt rr, 0
+    br rrneg -> L_RDEC, L_RPOSCHK
+L_RPOSCHK:
+    !rrneg
+    rrcntpos = sgt rr, 0
+    br rrcntpos -> L_RBINCHK, L_RDEFERDONE
+L_RDEFERDONE:
+    !rrcntpos
+    !rsaved
+    !rlen
+    sub = add rr, 0
+    !rr
+    jmp L_GREPDONE
+L_RBINCHK:
+    !rrcntpos
+    rnul = call @memchr(&readbuf, 0, rlen)
+    !rlen
+    risbin = ne rnul, 0
+    !rnul
+    br risbin -> L_RBINTRUNC, L_RBINOK
+L_RBINOK:
+    !risbin
+    !rsaved
+    sub = add rr, 0
+    !rr
+    jmp L_GREPDONE
+L_RDEC:
+    !rrneg
+    !rlen
+    rcnt = sub -1, rr
+    !rr
+    sub = add rcnt, 0
+    !rcnt
+    jmp L_RBINTRUNC2
+L_RBINTRUNC:
+    !risbin
+    jmp L_RBINTRUNC2
+L_RBINTRUNC2:
+    store state+8, rsaved as u64
+    !rsaved
+    call @__ts_host_bin_notice(state, disp, slen)
     jmp L_GREPDONE
 L_GREPDONE:
     cl = call @close(fd)
