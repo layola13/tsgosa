@@ -1,13 +1,14 @@
-# HOTSPOTS sagrep low range-worker (Sunny, 2026-12-14, muse 53240)
-Base main 8730d07f + task-5000r c7f54d16 binary, sala 13f5f3a8.
-Hotspots first relay 53245; JEV A_dynamic_chunk_claim 0.66 (conf 0.55).
-25027 load~3, low reps31 interleaved median/min: sa 12.04/10.65,
-13.68/10.75 vs bg 11.99/10.78, 12.25/11.14 (min tie, median tail).
-C fresh-process floor windowed256K z+NUL j7 min 8.14/8.89,
-whole-seg 8.44/8.76, win1M 8.17/8.30, obuf-big-malloc neutral,
-madvise WILLNEED/SEQ/RANDOM/readahead neutral, MAP_POPULATE
-disaster 14.5, strcspn fused NUL falsified earlier, z-only -0.24ms.
-perf low: sa task-clock 27ms 2.1 CPUs faults 2096; bg 30ms
-2.5 CPUs faults 531 (pread). Layer: static equal shards tail
-under contention + serial spawn + mmap fault layer; scan
-algorithm itself near floor.
+# HOTSPOTS sagrep pread plain fault layer (Sunny, 2026-12-14, muse 53265)
+Base task-lowrw 7e7511c9 binary, sala 481cfd71. Hotspots relay 53279,
+JEV relay 53280: B_mmap_nominal_fix 0.54 (conf 0.39; A_pread 0.30,
+C_both 0.16); shipped pread by measurement, B as control.
+25027 load~2, low reps31 median/min: sa-base 13.0/11.2-11.7 vs bg
+10.4/9.1-9.4. C probe (rare+NUL memchr, nw8): mmap static8
+13.0/10.8, mmap dyn true 2MB 10.7/9.3, 1MB 10.7/9.3; pread dyn
+2MB 16.2/11.7, 1MB 11.6/9.6, 512K 9.9/6.3, 256K 8.8/6.5,
+128K 6.9/5.2, 96K 6.5/4.8, 64K 7.3/5.7. Finding: lowrw dyn
+ranges nominal=dlen*i/nw not /ns, shards past nw empty; dyn was
+effectively nw static shards (gain from nw8+reuse).
+Layer: mmap fault path + static-shard tail; pread small shards
+remove both. SA risks: per-shard core overhead, emit handover
+malloc churn (high), align-window copy volume.

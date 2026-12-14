@@ -1,0 +1,20 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "B_mmap_nominal_fix",
+      "confidence": 0.39,
+      "probabilities": {
+        "A_pread_small_shard": 0.3,
+        "B_mmap_nominal_fix": 0.54,
+        "C_both_ab": 0.16,
+        "D_pread_serial_window": 0.0
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 921,
+    "output_tokens": 67
+  }
+}
