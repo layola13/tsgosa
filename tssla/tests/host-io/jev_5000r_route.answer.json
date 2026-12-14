@@ -1,0 +1,20 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "A_batch_claim_collect",
+      "confidence": 0.33,
+      "probabilities": {
+        "A_batch_claim_collect": 0.5,
+        "B_inline_smallfile_core": 0.15,
+        "C_both_ab": 0.33,
+        "D_no_expand_dirshards": 0.02
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 994,
+    "output_tokens": 64
+  }
+}

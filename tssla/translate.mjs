@@ -23965,6 +23965,172 @@ L_RET:
     return cnt3
 
 
+
+@__ts_host_grep_small_plain(data: ptr, dlen: u64, pat: ptr, pref: ptr, preflen: u64, state: ptr) -> i64:
+L_ENTRY:
+    plen = load pat+0 as u64
+    patbody = ptr_add pat, 8
+    cnt_slot = stack_alloc 8
+    store cnt_slot+0, 0 as i64
+    pos_slot = stack_alloc 8
+    store pos_slot+0, 0 as u64
+    bin_slot = stack_alloc 8
+    nul0 = call @memchr(&data, 0, dlen)
+    isbin0 = ne nul0, 0
+    !nul0
+    br isbin0 -> L_SETBIN, L_NOBIN
+L_SETBIN:
+    !isbin0
+    store bin_slot+0, 1 as i64
+    jmp L_SLOOP
+L_NOBIN:
+    !isbin0
+    store bin_slot+0, 0 as i64
+    jmp L_SLOOP
+L_SLOOP:
+    pos = load pos_slot+0 as u64
+    rem = sub dlen, pos
+    enough = uge rem, plen
+    br enough -> L_FIND, L_DONE
+L_FIND:
+    !enough
+    startp = ptr_add data, pos
+    hit = call @memmem(&startp, rem, &patbody, plen)
+    !startp
+    !rem
+    found = ne hit, 0
+    br found -> L_HIT, L_DONE2
+L_DONE2:
+    !found
+    !hit
+    !pos
+    !data
+    !dlen
+    !pat
+    !pref
+    !preflen
+    !state
+    !plen
+    !patbody
+    r2 = load cnt_slot+0 as i64
+    r2pos = sgt r2, 0
+    br r2pos -> L_RET2, L_RET2BIN
+L_RET2BIN:
+    !r2pos
+    bin2 = load bin_slot+0 as i64
+    bin2nz = ne bin2, 0
+    !bin2
+    br bin2nz -> L_RET2NEG, L_RET2B
+L_RET2NEG:
+    !bin2nz
+    !r2
+    return -1
+L_RET2B:
+    !bin2nz
+    return r2
+L_RET2:
+    !r2pos
+    return r2
+L_HIT:
+    !found
+    hitu = sub hit, data
+    !hit
+    ls_slot = stack_alloc 8
+    store ls_slot+0, 0 as u64
+    hasback = ugt hitu, 0
+    br hasback -> L_BACK, L_LSTART0
+L_BACK:
+    !hasback
+    nlp0 = call @memrchr(&data, 10, hitu)
+    hasnl0 = ne nlp0, 0
+    br hasnl0 -> L_NLFOUND, L_LSTART2
+L_NLFOUND:
+    !hasnl0
+    nloff = sub nlp0, data
+    !nlp0
+    ls2 = add nloff, 1
+    !nloff
+    store ls_slot+0, ls2 as u64
+    !ls2
+    jmp L_LSTART
+L_LSTART2:
+    !hasnl0
+    !nlp0
+    jmp L_LSTART
+L_LSTART0:
+    !hasback
+    jmp L_LSTART
+L_LSTART:
+    !hitu
+    lstart = load ls_slot+0 as u64
+    lp = ptr_add data, lstart
+    lrem = sub dlen, lstart
+    nlp = call @memchr(&lp, 10, lrem)
+    !lrem
+    hasnl = ne nlp, 0
+    br hasnl -> L_WITHNL, L_NONL
+L_WITHNL:
+    !hasnl
+    llen = sub nlp, lp
+    !nlp
+    llen1 = add llen, 1
+    !llen
+    call @__ts_host_emit_hit(state, pref, preflen, 0, lp, llen1, 0)
+    nextpos = add lstart, llen1
+    !llen1
+    jmp L_ADV
+L_NONL:
+    !hasnl
+    !nlp
+    llen = sub dlen, lstart
+    call @__ts_host_emit_hit(state, pref, preflen, 0, lp, llen, 1)
+    !llen
+    nextpos = add dlen, 0
+    jmp L_ADV
+L_ADV:
+    !lp
+    !lstart
+    cnt = load cnt_slot+0 as i64
+    ncnt = add cnt, 1
+    store cnt_slot+0, ncnt as i64
+    !ncnt
+    !cnt
+    store pos_slot+0, nextpos as u64
+    !nextpos
+    !pos
+    jmp L_SLOOP
+L_DONE:
+    !enough
+    !rem
+    !pos
+    !data
+    !dlen
+    !pat
+    !pref
+    !preflen
+    !state
+    !plen
+    !patbody
+    r = load cnt_slot+0 as i64
+    rpos2 = sgt r, 0
+    br rpos2 -> L_RET, L_RETBIN
+L_RETBIN:
+    !rpos2
+    bin3 = load bin_slot+0 as i64
+    bin3nz = ne bin3, 0
+    !bin3
+    br bin3nz -> L_RETNEG, L_RETB
+L_RETNEG:
+    !bin3nz
+    !r
+    return -1
+L_RETB:
+    !bin3nz
+    return r
+L_RET:
+    !rpos2
+    return r
+
 @__ts_host_grep_buf_core(data: ptr, dlen: u64, pathbody: ptr, pathlen: u64, pat: ptr, prefbody: ptr, preflen: u64, prefcolon: i64, flags: i64, state: ptr, lno_base: u64, bin_known: i64, emit_final: i64) -> i64:
 L_ENTRY:
     plen = load pat+0 as u64
@@ -26512,16 +26678,51 @@ L_RDEFER:
     br rplain -> L_RF16, L_RPLAIN0
 L_RF16:
     !rplain
+    ric = and flags, 4
+    br ric -> L_RCORE16IC, L_RPAT
+L_RCORE16IC:
+    !ric
+    jmp L_RCORE16GO
+L_RPAT:
+    !ric
+    rplen = load pat+0 as u64
+    rpzero = eq rplen, 0
+    br rpzero -> L_RCORE16, L_RPATNL
+L_RPATNL:
+    !rpzero
+    rpbody = ptr_add pat, 8
+    rpnl = call @memchr(&rpbody, 10, rplen)
+    !rpbody
+    !rplen
+    rhasnl = ne rpnl, 0
+    !rpnl
+    br rhasnl -> L_RCORE16B, L_RSMALL
+L_RSMALL:
+    !rhasnl
+    rr = call @__ts_host_grep_small_plain(readbuf, rlen, pat, disp, rpreflen, state)
+    !rpreflen
+    jmp L_RCORECHK
+L_RCORE16:
+    !rpzero
+    !rplen
+    jmp L_RCORE16GO
+L_RCORE16B:
+    !rhasnl
+    jmp L_RCORE16GO
+L_RCORE16GO:
     rflags = add flags, 16
-    jmp L_RCORE
-L_RPLAIN0:
-    !rplain
-    rflags = add flags, 0
-    jmp L_RCORE
-L_RCORE:
     rr = call @__ts_host_grep_buf_core(readbuf, rlen, disp, newlen, pat, disp, rpreflen, 0, rflags, state, 1, 0, 1)
     !rflags
     !rpreflen
+    jmp L_RCORECHK
+L_RPLAIN0:
+    !rplain
+    rflags = add flags, 0
+    rr = call @__ts_host_grep_buf_core(readbuf, rlen, disp, newlen, pat, disp, rpreflen, 0, rflags, state, 1, 0, 1)
+    !rflags
+    !rpreflen
+    jmp L_RCORECHK
+L_RCORECHK:
     rrneg = slt rr, 0
     br rrneg -> L_RDEC, L_RPOSCHK
 L_RPOSCHK:
@@ -26691,7 +26892,6 @@ L_WORK:
     sbody = ptr_add shard, 16
     cp = call @memcpy(&disp, &sbody, slen)
     !cp
-    !sbody
     endp = ptr_add disp, slen
     z8 = trunc 0 as u8
     store endp+0, z8 as u8
@@ -26705,6 +26905,7 @@ L_WORK:
 L_DIR:
     !isdir
     !kind
+    !sbody
     dir = call @opendir(&disp)
     isnull = eq dir, 0
     br isnull -> L_DIRERR, L_DIRGO
@@ -26737,6 +26938,7 @@ L_FILE:
     br isfiles -> L_PRINT, L_GREP
 L_PRINT:
     !isfiles
+    !sbody
     !mode
     !pat
     !flags
@@ -26749,12 +26951,26 @@ L_PRINT:
 L_GREP:
     !isfiles
     !mode
-    fd = call @open(&disp, 0)
-    okfd = sge fd, 0
+    fd0 = call @open(&sbody, 262144)
+        okfd0 = sge fd0, 0
+        br okfd0 -> L_FDOK, L_FDRETRY
+    L_FDRETRY:
+        !okfd0
+        !fd0
+        fd = call @open(&sbody, 0)
+        jmp L_FDDONE2
+    L_FDOK:
+        !okfd0
+        fd = add fd0, 0
+        !fd0
+        jmp L_FDDONE2
+    L_FDDONE2:
+        okfd = sge fd, 0
     br okfd -> L_GREPGO, L_GREPERR
 L_GREPERR:
     !okfd
     !fd
+    !sbody
     !slen
     !shard
     !pat
@@ -26777,17 +26993,17 @@ L_RFULL:
     br islv -> L_NOCOLON, L_COLON
 L_NOCOLON:
     !islv
-    sub = call @__ts_host_grep_fd(fd, disp, slen, pat, disp, slen, 0, flags, state, readbuf, 262144)
+    sub = call @__ts_host_grep_fd(fd, sbody, slen, pat, sbody, slen, 0, flags, state, readbuf, 262144)
     jmp L_GREPDONE
 L_COLON:
     !islv
-    colonp = ptr_add disp, slen
+    colonp = ptr_add sbody, slen
     colonb = trunc 58 as u8
     store colonp+0, colonb as u8
     !colonb
     !colonp
     preflen9 = add slen, 1
-    sub = call @__ts_host_grep_fd(fd, disp, slen, pat, disp, preflen9, 0, flags, state, readbuf, 262144)
+    sub = call @__ts_host_grep_fd(fd, sbody, slen, pat, sbody, preflen9, 0, flags, state, readbuf, 262144)
     !preflen9
     jmp L_GREPDONE
 L_RFAST:
@@ -26815,7 +27031,7 @@ L_RNOCOLON:
     jmp L_RDEFERCHK
 L_RCOLON:
     !islv2
-    rcolonp = ptr_add disp, slen
+    rcolonp = ptr_add sbody, slen
     rcolonb = trunc 58 as u8
     store rcolonp+0, rcolonb as u8
     !rcolonb
@@ -26827,7 +27043,7 @@ L_RDEFERCHK:
     br rcl -> L_RCORE0, L_RDEFER
 L_RCORE0:
     !rcl
-    sub = call @__ts_host_grep_buf_core(readbuf, rlen, disp, slen, pat, disp, rpreflen, 0, flags, state, 1, -1, 1)
+    sub = call @__ts_host_grep_buf_core(readbuf, rlen, sbody, slen, pat, sbody, rpreflen, 0, flags, state, 1, -1, 1)
     !rlen
     !rpreflen
     jmp L_GREPDONE
@@ -26840,16 +27056,51 @@ L_RDEFER:
     br rplain -> L_RF16, L_RPLAIN0
 L_RF16:
     !rplain
+    ric = and flags, 4
+    br ric -> L_RCORE16IC, L_RPAT
+L_RCORE16IC:
+    !ric
+    jmp L_RCORE16GO
+L_RPAT:
+    !ric
+    rplen = load pat+0 as u64
+    rpzero = eq rplen, 0
+    br rpzero -> L_RCORE16, L_RPATNL
+L_RPATNL:
+    !rpzero
+    rpbody = ptr_add pat, 8
+    rpnl = call @memchr(&rpbody, 10, rplen)
+    !rpbody
+    !rplen
+    rhasnl = ne rpnl, 0
+    !rpnl
+    br rhasnl -> L_RCORE16B, L_RSMALL
+L_RSMALL:
+    !rhasnl
+    rr = call @__ts_host_grep_small_plain(readbuf, rlen, pat, sbody, rpreflen, state)
+    !rpreflen
+    jmp L_RCORECHK
+L_RCORE16:
+    !rpzero
+    !rplen
+    jmp L_RCORE16GO
+L_RCORE16B:
+    !rhasnl
+    jmp L_RCORE16GO
+L_RCORE16GO:
     rflags = add flags, 16
-    jmp L_RCORE
+    rr = call @__ts_host_grep_buf_core(readbuf, rlen, sbody, slen, pat, sbody, rpreflen, 0, rflags, state, 1, 0, 1)
+    !rflags
+    !rpreflen
+    jmp L_RCORECHK
 L_RPLAIN0:
     !rplain
     rflags = add flags, 0
-    jmp L_RCORE
-L_RCORE:
-    rr = call @__ts_host_grep_buf_core(readbuf, rlen, disp, slen, pat, disp, rpreflen, 0, rflags, state, 1, 0, 1)
+    rr = call @__ts_host_grep_buf_core(readbuf, rlen, sbody, slen, pat, sbody, rpreflen, 0, rflags, state, 1, 0, 1)
     !rflags
     !rpreflen
+    jmp L_RCORECHK
+L_RCORECHK:
     rrneg = slt rr, 0
     br rrneg -> L_RDEC, L_RPOSCHK
 L_RPOSCHK:
@@ -26890,12 +27141,13 @@ L_RBINTRUNC:
 L_RBINTRUNC2:
     store state+8, rsaved as u64
     !rsaved
-    call @__ts_host_bin_notice(state, disp, slen)
+    call @__ts_host_bin_notice(state, sbody, slen)
     jmp L_GREPDONE
 L_GREPDONE:
     cl = call @close(fd)
     !cl
     !fd
+    !sbody
     !slen
     !shard
     !pat
@@ -26951,7 +27203,7 @@ L_ENTRY:
     !shared
     return h
 
-@__ts_host_collect(dir: ptr, dfd: i32, dbody: ptr, dlen: u64, arr_slot: ptr, cap_slot: ptr, cnt_slot: ptr) -> void:
+@__ts_host_collect(dir: ptr, dfd: i32, dbody: ptr, dlen: u64, arr_slot: ptr, cap_slot: ptr, cnt_slot: ptr, arena: ptr) -> void:
 L_ENTRY:
     jmp L_CCLOOP
 L_CCLOOP:
@@ -27085,6 +27337,20 @@ L_CSKIPENT:
     jmp L_CCLOOP
 L_CSHARD:
     !kzero
+    ciskind2 = eq kind, 2
+    br ciskind2 -> L_CDIRCNT, L_CNOTDIR
+L_CDIRCNT:
+    !ciskind2
+    dcnt = load arena+16 as u64
+    ndcnt = add dcnt, 1
+    !dcnt
+    store arena+16, ndcnt as u64
+    !ndcnt
+    jmp L_CSHARDGO
+L_CNOTDIR:
+    !ciskind2
+    jmp L_CSHARDGO
+L_CSHARDGO:
     lastpos = sub dlen, 1
     lp = ptr_add dbody, lastpos
     !lastpos
@@ -27104,9 +27370,46 @@ L_CNOSLASH:
     slen2 = add dlen, nlen
     jmp L_CALLOC
 L_CALLOC:
-    asz = add slen2, 17
+    asz = add slen2, 32
+    acur = load arena+0 as ptr
+    aend = load arena+8 as ptr
+    aneed = ptr_add acur, asz
+    afit = ule aneed, aend
+    !aend
+    br afit -> L_CARENA, L_CARENA_NEW
+L_CARENA:
+    !afit
+    shard = add acur, 0
+    !acur
+    store arena+0, aneed as ptr
+    !aneed
+    !asz
+    jmp L_CSHARDSET
+L_CARENA_NEW:
+    !afit
+    !acur
+    !aneed
+    abig = ugt asz, 1048576
+    br abig -> L_CARENA_BIG, L_CARENA_BLK
+L_CARENA_BIG:
+    !abig
     shard = call @malloc(asz)
     !asz
+    jmp L_CSHARDSET
+L_CARENA_BLK:
+    !abig
+    ablk = call @malloc(1048576)
+    aend2 = ptr_add ablk, 1048576
+    store arena+8, aend2 as ptr
+    !aend2
+    shard = add ablk, 0
+    aneed2 = ptr_add ablk, asz
+    !ablk
+    store arena+0, aneed2 as ptr
+    !aneed2
+    !asz
+    jmp L_CSHARDSET
+L_CSHARDSET:
     store shard+0, kind as u64
     !kind
     store shard+8, slen2 as u64
@@ -27204,6 +27507,7 @@ L_CCDONE:
     !arr_slot
     !cap_slot
     !cnt_slot
+    !arena
     return
 
 
@@ -27251,7 +27555,7 @@ L_STORE:
     return
 
 
-@__ts_host_expand(arr_slot: ptr, cap_slot: ptr, cnt_slot: ptr, count0: u64) -> void:
+@__ts_host_expand(arr_slot: ptr, cap_slot: ptr, cnt_slot: ptr, count0: u64, arena: ptr) -> void:
 L_ENTRY:
     narr_slot = stack_alloc 8
     narr0 = call @malloc(512)
@@ -27303,7 +27607,7 @@ L_XDIRERR:
 L_XDIRGO:
     !xnull
     xdfd = call @dirfd(xdir)
-    call @__ts_host_collect(xdir, xdfd, xsbody, xslen, narr_slot, ncap_slot, ncnt_slot)
+    call @__ts_host_collect(xdir, xdfd, xsbody, xslen, narr_slot, ncap_slot, ncnt_slot, arena)
     !xsbody
     !xslen
     xcd = call @closedir(xdir)
@@ -27343,6 +27647,7 @@ L_XDONE:
     !cap_slot
     !cnt_slot
     !count0
+    !arena
     return
 
 
@@ -27404,8 +27709,12 @@ L_OPEN:
     store cap_slot+0, 64 as u64
     cnt_slot = stack_alloc 8
     store cnt_slot+0, 0 as u64
+    arena = alloc 24
+    store arena+0, 0 as ptr
+    store arena+8, 0 as ptr
+    store arena+16, 0 as u64
     dbody0 = ptr_add display, 8
-    call @__ts_host_collect(dir, dfd, dbody0, dlen, arr_slot, cap_slot, cnt_slot)
+    call @__ts_host_collect(dir, dfd, dbody0, dlen, arr_slot, cap_slot, cnt_slot, arena)
     !dbody0
     cd = call @closedir(dir)
     !cd
@@ -27425,6 +27734,24 @@ L_EXPCHK2:
     br nonzero -> L_EXPCHK3, L_NOEXP3
 L_EXPCHK3:
     !nonzero
+    dcount = load arena+16 as u64
+    alldir = eq dcount, count0
+    !dcount
+    br alldir -> L_EXPCHK4, L_EXPCHK5
+L_EXPCHK4:
+    !alldir
+    manydir = uge count0, 32
+    br manydir -> L_NOEXP5, L_EXPCHK6
+L_NOEXP5:
+    !manydir
+    jmp L_NOEXPGO
+L_EXPCHK6:
+    !manydir
+    jmp L_EXPCHK7
+L_EXPCHK5:
+    !alldir
+    jmp L_EXPCHK7
+L_EXPCHK7:
     nthr = call @__ts_host_threads()
     thrpos = sgt nthr, 1
     !nthr
@@ -27446,7 +27773,7 @@ L_NOEXPGO:
     jmp L_COUNTGO
 L_EXPAND:
     !thrpos
-    call @__ts_host_expand(arr_slot, cap_slot, cnt_slot, count0)
+    call @__ts_host_expand(arr_slot, cap_slot, cnt_slot, count0, arena)
     !count0
     jmp L_COUNTGO
 L_COUNTGO:
@@ -27456,6 +27783,7 @@ L_COUNTGO:
 L_EMPTY:
     !iszero
     !count
+    !arena
     !path
     !display
     !pat
@@ -27642,6 +27970,7 @@ L_SUMDONE:
     !k
     !res
     !shared
+    !arena
     !path
     !display
     !pat
