@@ -1,0 +1,29 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "bigbin_route": {
+      "type": "choice",
+      "choice": "A_exact_98304_buffer",
+      "confidence": 1.0,
+      "probabilities": {
+        "A_exact_98304_buffer": 1.0,
+        "B_print_before_nul": 0.0,
+        "C_keep_notice_only": 0.0
+      }
+    },
+    "r_scope": {
+      "type": "choice",
+      "choice": "A_full_scope",
+      "confidence": 0.88,
+      "probabilities": {
+        "A_full_scope": 0.92,
+        "B_follow_only": 0.08,
+        "C_minimal_follow": 0.0
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 1249,
+    "output_tokens": 108
+  }
+}

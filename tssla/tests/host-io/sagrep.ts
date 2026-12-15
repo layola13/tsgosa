@@ -19,6 +19,7 @@ let optC = false;
 let optI = false;
 let optL = false;
 let optR = false;
+let optFollow = false;
 let optFiles = false;
 let pattern = "";
 let havePattern = false;
@@ -47,7 +48,7 @@ function grepFile(path: string, prefix: string): void {
 }
 
 function walk(path: string, display: string): void {
-  const r = hostWalk(path, display, pattern, flags(), optFiles ? 1 : 0);
+  const r = hostWalk(path, display, pattern, flags(), (optFiles ? 1 : 0) + (optFollow ? 2 : 0));
   if (r < 0) {
     if (r < -100000000) { anyError = true; if (r + 1000000000 > 0) anyMatch = true; }
     else anyError = true;
@@ -98,8 +99,8 @@ function main(): void {
           else if (ch === "i") optI = true;
           else if (ch === "l") optL = true;
           else if (ch === "r") optR = true;
-          // -R (follow internal symlinks) not implemented: loud
-          // reject via unsupported-option path below (JEV B).
+          // GNU -R: follow all symlinks; sticky (-r does not unset).
+          else if (ch === "R") { optR = true; optFollow = true; }
           else {
             hostEprint("sagrep: unsupported option -- '" + ch + "'\n");
             hostExit(2);
@@ -122,17 +123,23 @@ function main(): void {
       else filesOut += p + "\n";
     }
     if (filesOut.length > 0) console.log(filesOut.slice(0, filesOut.length - 1));
-    hostExit(0);
+    hostExit(anyError ? 2 : 0);
   }
   if (havePattern && pattern === "") {
     hostEprint("sagrep: empty pattern\n");
     hostExit(2);
   }
   if (!havePattern) {
-    hostEprint("usage: sagrep [-F] [-n] [-c] [-i] [-l] [-r] PATTERN [FILE...]\n");
+    hostEprint("usage: sagrep [-F] [-n] [-c] [-i] [-l] [-r] [-R] PATTERN [FILE...]\n");
     hostExit(2);
   }
   if (paths.length === 0) {
+    // GNU: -r/-R with no operand searches cwd, relative paths.
+    if (optR) {
+      walk(".", "");
+      if (anyError) hostExit(2);
+      hostExit(anyMatch ? 0 : 1);
+    }
     const r = hostGrepStdin(pattern, "", flags());
     hostExit(r > 0 ? 0 : 1);
   }

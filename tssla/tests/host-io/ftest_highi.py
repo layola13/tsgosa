@@ -6,8 +6,8 @@
 #  - bin notice format -> "BIN X"; prog name -> "PROG:"
 import os, re, shutil, subprocess, sys
 
-ROOT = "/media/vdb/sunny/sagrep-highi/ftest-hi"
-SA = sys.argv[1] if len(sys.argv) > 1 else "/media/vdb/sunny/sagrep-highi/sagrep-c"
+ROOT = "/media/vdb/sunny/sagrep-rcorr/ftest-hi"
+SA = sys.argv[1] if len(sys.argv) > 1 else "/media/vdb/sunny/sagrep-rcorr/sagrep"
 GNU = ["/usr/bin/grep", "-F"]
 
 def setup():
@@ -98,13 +98,15 @@ def main():
             fails += 1
             print("FAIL", args, "rc", sa.returncode, gnu.returncode,
                   "outlen", len(so), len(go), "err", se[:120], ge[:120])
-    base = "/media/vdb/sunny/sagrep-highi/sagrep-base"
+    base = "/media/vdb/sunny/sagrep-rcorr/sagrep-base"
     for args in BASE_CASES:
         sa = subprocess.run([SA, "-F"] + args, cwd=ROOT, capture_output=True)
-        bs = subprocess.run([base, "-F"] + args, cwd=ROOT, capture_output=True)
-        if (sa.returncode, sa.stdout, sa.stderr) != (bs.returncode, bs.stdout, bs.stderr):
+        bs = subprocess.run(["/usr/bin/grep", "-F"] + args, cwd=ROOT, capture_output=True)
+        serr = sa.stderr.replace(b"Binary file ", b"grep: ").replace(b" matches", b": binary file matches")
+        gerr = bs.stderr.replace(b"/usr/bin/grep:", b"grep:")
+        if (sa.returncode, sa.stdout, serr) != (bs.returncode, bs.stdout, gerr):
             fails += 1
-            print("FAIL-BASE", args, sa.returncode, bs.returncode,
+            print("FAIL-GNU", args, sa.returncode, bs.returncode,
                   len(sa.stdout), len(bs.stdout), sa.stderr[:80], bs.stderr[:80])
     print(f"ftest_highi {len(CASES)+len(BASE_CASES)-fails}/{len(CASES)+len(BASE_CASES)}")
     return 1 if fails else 0

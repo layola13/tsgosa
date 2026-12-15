@@ -4,7 +4,7 @@
 # Known pre-existing divergence (registered, not this segment):
 #   -r single file root: sagrep prefixes filename, GNU does not.
 import os, subprocess, sys, hashlib, shutil
-ROOT = "/media/vdb/sunny/sagrep-symlink"
+ROOT = "/media/vdb/sunny/sagrep-rcorr"
 NEW = sys.argv[1] if len(sys.argv) > 1 else ROOT + "/sagrep"
 BASE = ROOT + "/sagrep-base"
 W = ROOT + "/ftest-tree"

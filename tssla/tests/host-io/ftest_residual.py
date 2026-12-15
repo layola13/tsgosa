@@ -8,7 +8,7 @@
 # -R cases assert SA loud reject rc2 (JEV B), GNU shown for ref.
 import os, re, shutil, subprocess, sys
 
-ROOT = "/media/vdb/sunny/symlink-land/ftest"
+ROOT = "/media/vdb/sunny/sagrep-rcorr/ftest"
 SA = sys.argv[1] if len(sys.argv) > 1 else "/media/vdb/sunny/symlink-land/sagrep"
 GNU = ["/usr/bin/grep", "-F"]
 
@@ -113,13 +113,16 @@ def main():
         else:
             print(f"ok {label}")
     for label, args in R_CASES:
+        g = run(GNU, args)
         s = run([SA], args)
-        ok = s[0] == 2 and b"unsupported option" in s[2] and s[1] == b""
+        gt = (g[0], norm(g[1], True), norm(g[2], True))
+        st = (s[0], norm(s[1], True), norm(s[2], True))
+        ok = gt == st
         if not ok:
             fails += 1
-            print(f"FAIL {label} SA rc={s[0]} out={s[1]!r} err={s[2]!r}")
+            print(f"FAIL {label} args={args} GNU rc={g[0]} SA rc={s[0]}")
         else:
-            print(f"ok {label} (loud reject rc2)")
+            print(f"ok {label} (GNU -R)")
     total = len(CASES) + len(R_CASES)
     print(f"ftest_residual {total - fails}/{total}")
     sys.exit(1 if fails else 0)
