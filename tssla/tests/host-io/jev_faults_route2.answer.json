@@ -1,0 +1,19 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "D_stop_register",
+      "confidence": 0.26,
+      "probabilities": {
+        "A2_direct_emit_write": 0.48,
+        "B_ordered_stream_flush": 0.01,
+        "D_stop_register": 0.51
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 1059,
+    "output_tokens": 50
+  }
+}

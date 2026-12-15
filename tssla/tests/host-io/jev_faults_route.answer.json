@@ -1,0 +1,20 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "route": {
+      "type": "choice",
+      "choice": "A_thp_arena_copyout",
+      "confidence": 0.48,
+      "probabilities": {
+        "A_thp_arena_copyout": 0.61,
+        "A2_arena_direct_emit_write": 0.38,
+        "B_ordered_stream_flush": 0.01,
+        "C_memfd_spill": 0.0
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 1162,
+    "output_tokens": 73
+  }
+}
