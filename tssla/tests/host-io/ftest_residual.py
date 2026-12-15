@@ -8,8 +8,8 @@
 # -R cases assert SA loud reject rc2 (JEV B), GNU shown for ref.
 import os, re, shutil, subprocess, sys
 
-ROOT = "/media/vdb/sunny/sagrep-rcorr/ftest"
-SA = sys.argv[1] if len(sys.argv) > 1 else "/media/vdb/sunny/symlink-land/sagrep"
+ROOT = "/media/vdb/sunny/sagrep-stream/ftest"
+SA = sys.argv[1] if len(sys.argv) > 1 else "/media/vdb/sunny/sagrep-stream/sagrep-stream"
 GNU = ["/usr/bin/grep", "-F"]
 
 def setup():

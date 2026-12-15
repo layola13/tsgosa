@@ -21199,6 +21199,10 @@ const HOST_PRELUDE = `
 @extern fcntl(fd: i32, cmd: i32, arg: i64) -> i32
 @extern lseek(fd: i32, off: i64, whence: i32) -> i64
 @extern pread(fd: i32, &buf: ptr, n: u64, off: i64) -> i64
+@extern free(&p: ptr) -> void
+@extern pthread_cond_init(&c: ptr, attr: ptr) -> i32
+@extern pthread_cond_wait(&c: ptr, &m: ptr) -> i32
+@extern pthread_cond_broadcast(&c: ptr) -> i32
 
 @__ts_host_str_from(data: ptr, len: u64) -> ptr:
 L_ENTRY:
@@ -25642,6 +25646,10 @@ L_ENTRY:
     store segbuf_slot+0, 0 as u64
     segcap_slot = stack_alloc 8
     store segcap_slot+0, 0 as u64
+    start_slot = stack_alloc 8
+    store start_slot+0, 0 as u64
+    end_slot = stack_alloc 8
+    store end_slot+0, 0 as u64
     abuf = call @malloc(4096)
     abuf_slot = stack_alloc 8
     store abuf_slot+0, abuf as ptr
@@ -25654,7 +25662,7 @@ L_CLAIM:
     idx = load shared+120 as u64
     ns = load shared+112 as u64
     more = ult idx, ns
-    br more -> L_TAKE, L_NOMORE
+    br more -> L_CWIN, L_NOMORE
 L_NOMORE:
     !more
     !idx
@@ -25665,8 +25673,39 @@ L_NOMORE:
     !shared
     !wstate
     return 0
-L_TAKE:
+L_CWIN:
     !more
+    flushed = load shared+224 as u64
+    ahead = ugt flushed, idx
+    br ahead -> L_CTAKE0, L_CWIN2
+L_CTAKE0:
+    !ahead
+    !flushed
+    winfull = eq 0, 1
+    jmp L_TAKE
+L_CWIN2:
+    !ahead
+    inflight = sub idx, flushed
+    !flushed
+    winsz = load shared+232 as u64
+    winfull = uge inflight, winsz
+    !winsz
+    !inflight
+    br winfull -> L_CWAIT, L_TAKE
+L_CWAIT:
+    !winfull
+    !idx
+    !ns
+    cond = ptr_add shared, 176
+    cw = call @pthread_cond_wait(&cond, &mutex)
+    !cw
+    !cond
+    ulw = call @pthread_mutex_unlock(&mutex)
+    !ulw
+    !mutex
+    jmp L_CLAIM
+L_TAKE:
+    !winfull
     nidx = add idx, 1
     store shared+120, nidx as u64
     !nidx
@@ -25731,6 +25770,8 @@ L_LENOK:
     !ege
     jmp L_LENOK2
 L_LENOK2:
+    store start_slot+0, start as u64
+    store end_slot+0, end as u64
     seglen = sub end, start
     segcap = load segcap_slot+0 as u64
     need = add seglen, 4096
@@ -25879,8 +25920,12 @@ L_SETSTATE:
     store rstate+24, binv as u64
     !binv
     store rstate+32, 1 as u64
-    store rstate+40, -1 as i64
-    store rstate+48, 0 as u64
+    rstart = load start_slot+0 as u64
+    store rstate+40, rstart as u64
+    !rstart
+    rend = load end_slot+0 as u64
+    store rstate+48, rend as u64
+    !rend
     small = ule olen, 1048576
     br small -> L_COPYOUT, L_HANDOVER
 L_COPYOUT:
@@ -25928,7 +25973,18 @@ L_CNTPLAIN:
 L_CNTDONE:
     store ep+24, rstate as ptr
     !rstate
+    mutex2 = ptr_add shared, 128
+    lk2 = call @pthread_mutex_lock(&mutex2)
+    !lk2
+    store ep+16, 1 as u64
     !ep
+    cond2 = ptr_add shared, 176
+    cb = call @pthread_cond_broadcast(&cond2)
+    !cb
+    !cond2
+    ul2 = call @pthread_mutex_unlock(&mutex2)
+    !ul2
+    !mutex2
     jmp L_CLAIM
 
 
@@ -26016,6 +26072,16 @@ L_SETUP:
     store shared+112, ns as u64
     store shared+120, 0 as u64
     store shared+168, 1 as u64
+    cntgate = and flags, 2
+    br cntgate -> L_OLDTAIL, L_STREAMGO
+L_OLDTAIL:
+    !cntgate
+    store shared+224, ns as u64
+    store shared+232, 24 as u64
+    cond9 = ptr_add shared, 176
+    ci9 = call @pthread_cond_init(&cond9, 0)
+    !ci9
+    !cond9
     call @__ts_host_range_run(shared, nw)
     tot_slot = stack_alloc 8
     store tot_slot+0, 0 as i64
@@ -26023,12 +26089,12 @@ L_SETUP:
     store bin_slot+0, 0 as i64
     i_slot = stack_alloc 8
     store i_slot+0, 0 as u64
-    jmp L_FLOOP
-L_FLOOP:
+    jmp L_FLOOP_OLD
+L_FLOOP_OLD:
     fi = load i_slot+0 as u64
     fmore = ult fi, ns
-    br fmore -> L_FBODY, L_FDONE
-L_FBODY:
+    br fmore -> L_FBODY_OLD, L_FDONE_OLD
+L_FBODY_OLD:
     !fmore
     foff = mul fi, 32
     fp = ptr_add results, foff
@@ -26043,47 +26109,47 @@ L_FBODY:
     fbin = load fp+8 as i64
     fbinv = ne fbin, 0
     !fbin
-    br fbinv -> L_FBIN, L_FOUT
-L_FBIN:
+    br fbinv -> L_FBIN_OLD, L_FOUT_OLD
+L_FBIN_OLD:
     store bin_slot+0, 1 as i64
-    jmp L_FOUT2
-L_FOUT:
-    jmp L_FOUT2
-L_FOUT2:
+    jmp L_FOUT2_OLD
+L_FOUT_OLD:
+    jmp L_FOUT2_OLD
+L_FOUT2_OLD:
     !fbinv
     !fp
     nfi = add fi, 1
     store i_slot+0, nfi as u64
     !nfi
     !fi
-    jmp L_FLOOP
-L_FDONE:
+    jmp L_FLOOP_OLD
+L_FDONE_OLD:
     !fmore
     !fi
     spbinv = load bin_slot+0 as i64
     spbin = ne spbinv, 0
     !spbinv
-    br spbin -> L_SPCHK2, L_SPOUT0
-L_SPOUT0:
+    br spbin -> L_SPCHK2_OLD, L_SPOUT0_OLD
+L_SPOUT0_OLD:
     !spbin
-    jmp L_SPOUT
-L_SPCHK2:
+    jmp L_SPOUT_OLD
+L_SPCHK2_OLD:
     !spbin
     sptot = load tot_slot+0 as i64
     sphit = sgt sptot, 0
     !sptot
-    br sphit -> L_SPFLUSH, L_SPOUT2
-L_SPOUT2:
+    br sphit -> L_SPFLUSH_OLD, L_SPOUT2_OLD
+L_SPOUT2_OLD:
     !sphit
-    jmp L_SPOUT
-L_SPOUT:
+    jmp L_SPOUT_OLD
+L_SPOUT_OLD:
     store i_slot+0, 0 as u64
-    jmp L_SPOLOOP
-L_SPOLOOP:
+    jmp L_SPOLOOP_OLD
+L_SPOLOOP_OLD:
     spi = load i_slot+0 as u64
     spmore = ult spi, ns
-    br spmore -> L_SPOBODY, L_SPODONE
-L_SPOBODY:
+    br spmore -> L_SPOBODY_OLD, L_SPODONE_OLD
+L_SPOBODY_OLD:
     !spmore
     spoff = mul spi, 32
     spfp = ptr_add results, spoff
@@ -26100,16 +26166,525 @@ L_SPOBODY:
     store i_slot+0, spni as u64
     !spni
     !spi
-    jmp L_SPOLOOP
-L_SPODONE:
+    jmp L_SPOLOOP_OLD
+L_SPODONE_OLD:
     !spmore
     !spi
-    jmp L_SPFLUSH
-L_SPFLUSH:
+    jmp L_SPFLUSH_OLD
+L_SPFLUSH_OLD:
     call @__ts_host_out_maybe_flush(state)
     total = load tot_slot+0 as i64
     iscount = and flags, 2
-    br iscount -> L_EMITC, L_CHKBIN
+    br iscount -> L_EMITC_OLD, L_CHKBIN_OLD
+L_EMITC_OLD:
+    !iscount
+    call @__ts_host_out(state, prefbody, preflen)
+    pc = ne prefcolon, 0
+    br pc -> L_EMITCCOL_OLD, L_EMITCNOCOL_OLD
+L_EMITCCOL_OLD:
+    !pc
+    call @__ts_host_out(state, &TSC_COLON, 1)
+    jmp L_EMITCNUM_OLD
+L_EMITCNOCOL_OLD:
+    !pc
+    jmp L_EMITCNUM_OLD
+L_EMITCNUM_OLD:
+    totu = bitcast total as u64
+    call @__ts_host_out_num(state, totu)
+    !totu
+    call @__ts_host_out(state, &TSC_NL, 1)
+    jmp L_RET_OLD
+L_CHKBIN_OLD:
+    !iscount
+    isbin = load bin_slot+0 as i64
+    binv = ne isbin, 0
+    !isbin
+    br binv -> L_BINCHK_OLD, L_RET2_OLD
+L_BINCHK_OLD:
+    !binv
+    has = sgt total, 0
+    br has -> L_BINMSG_OLD, L_RET3_OLD
+L_BINMSG_OLD:
+    !has
+    bmap = call @mmap(0, dlen, 1, 2, fd, 0)
+    bmapbad = eq bmap, -1
+    br bmapbad -> L_BINNOMAP_OLD, L_BINMAPOK_OLD
+L_BINNOMAP_OLD:
+    !bmapbad
+    !bmap
+    jmp L_BINFLUSH_OLD
+L_BINMAPOK_OLD:
+    !bmapbad
+    bnul = call @memchr(&bmap, 0, dlen)
+    bhasnul = ne bnul, 0
+    br bhasnul -> L_BINPREFIX_OLD, L_BINNOMAP2_OLD
+L_BINNOMAP2_OLD:
+    !bhasnul
+    !bnul
+    bmun = call @munmap(bmap, dlen)
+    !bmun
+    !bmap
+    jmp L_BINFLUSH_OLD
+L_BINPREFIX_OLD:
+    !bhasnul
+    bnulpos = sub bnul, bmap
+    !bnul
+    call @__ts_host_bin_prefix(bmap, bnulpos, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags, state)
+    !bnulpos
+    bmun2 = call @munmap(bmap, dlen)
+    !bmun2
+    !bmap
+    jmp L_BINFLUSH_OLD
+L_BINFLUSH_OLD:
+    call @__ts_host_out_flush(state)
+    call @__ts_host_bin_notice(state, pathbody, pathlen)
+    jmp L_RET_OLD
+L_RET2_OLD:
+    !binv
+    jmp L_RET_OLD
+L_RET3_OLD:
+    !has
+    jmp L_RET_OLD
+L_RET_OLD:
+    !results
+    !shared
+    !nw
+    !ns
+    !fd
+    !dlen
+    !pathbody
+    !pathlen
+    !pat
+    !prefbody
+    !preflen
+    !prefcolon
+    !flags
+    !state
+    return total
+L_STREAMGO:
+    !cntgate
+    store shared+224, 0 as u64
+    store shared+232, 24 as u64
+    cond0 = ptr_add shared, 176
+    ci = call @pthread_cond_init(&cond0, 0)
+    !ci
+    !cond0
+    handles = alloc 64
+    si_slot = stack_alloc 8
+    store si_slot+0, 0 as u64
+    jmp L_SPAWN
+L_SPAWN:
+    si = load si_slot+0 as u64
+    smore = ult si, nw
+    br smore -> L_SPAWNBODY, L_SPAWNDONE
+L_SPAWNBODY:
+    !smore
+    h = call @__ts_host_range_spawn(shared)
+    soff = mul si, 8
+    shp = ptr_add handles, soff
+    !soff
+    store shp+0, h as i32
+    !shp
+    !h
+    nsi = add si, 1
+    store si_slot+0, nsi as u64
+    !nsi
+    !si
+    jmp L_SPAWN
+L_SPAWNDONE:
+    !smore
+    !si
+    next_slot = stack_alloc 8
+    store next_slot+0, 0 as u64
+    total_slot = stack_alloc 8
+    store total_slot+0, 0 as i64
+    bink_slot = stack_alloc 8
+    store bink_slot+0, -1 as i64
+    frontier_slot = stack_alloc 8
+    store frontier_slot+0, 0 as u64
+    contig_slot = stack_alloc 8
+    store contig_slot+0, 0 as u64
+    j_slot = stack_alloc 8
+    store j_slot+0, 0 as u64
+    bk_slot = stack_alloc 8
+    store bk_slot+0, -1 as i64
+    jmp L_FLUSHLOOP
+L_FLUSHLOOP:
+    nextv = load next_slot+0 as u64
+    fmore = ult nextv, ns
+    !nextv
+    br fmore -> L_FLOCK, L_JOIN
+L_FLOCK:
+    !fmore
+    mutex = ptr_add shared, 128
+    lk = call @pthread_mutex_lock(&mutex)
+    !lk
+    jinit = load next_slot+0 as u64
+    store j_slot+0, jinit as u64
+    !jinit
+    store bk_slot+0, -1 as i64
+    jmp L_SCAN
+L_SCAN:
+    j = load j_slot+0 as u64
+    jmore = ult j, ns
+    br jmore -> L_SCANBODY, L_SCANEND
+L_SCANBODY:
+    !jmore
+    joff = mul j, 32
+    jep = ptr_add results, joff
+    !joff
+    jdone = load jep+16 as u64
+    jdonev = ne jdone, 0
+    !jdone
+    br jdonev -> L_SCANBIN, L_SCANSTOP
+L_SCANSTOP:
+    !jdonev
+    !jep
+    !j
+    jmp L_SCANDONE
+L_SCANBIN:
+    !jdonev
+    jbin = load jep+8 as i64
+    !jep
+    jbinv = ne jbin, 0
+    !jbin
+    br jbinv -> L_SCANBIN2, L_SCANADV0
+L_SCANBIN2:
+    !jbinv
+    bkcur = load bk_slot+0 as i64
+    bkset = sge bkcur, 0
+    !bkcur
+    br bkset -> L_SCANADV2, L_SCANSETBK
+L_SCANSETBK:
+    !bkset
+    jbk = bitcast j as i64
+    store bk_slot+0, jbk as i64
+    !jbk
+    jmp L_SCANADV
+L_SCANADV2:
+    !bkset
+    jmp L_SCANADV
+L_SCANADV0:
+    !jbinv
+    jmp L_SCANADV
+L_SCANADV:
+    nj = add j, 1
+    store j_slot+0, nj as u64
+    !nj
+    !j
+    jmp L_SCAN
+L_SCANEND:
+    !jmore
+    jmp L_SCANDONE
+L_SCANDONE:
+    contigv = load j_slot+0 as u64
+    store contig_slot+0, contigv as u64
+    !contigv
+    bkfin = load bk_slot+0 as i64
+    bkfound = sge bkfin, 0
+    br bkfound -> L_BINCHKCOUNT, L_NOBIN
+L_BINCHKCOUNT:
+    cntchk = and flags, 2
+    br cntchk -> L_NOBIN2, L_BINPATH0
+L_NOBIN2:
+    !cntchk
+    jmp L_NOBIN
+L_BINPATH0:
+    !cntchk
+    !bkfound
+    store bink_slot+0, bkfin as i64
+    !bkfin
+    ulb = call @pthread_mutex_unlock(&mutex)
+    !ulb
+    !mutex
+    jmp L_BINPATH
+L_NOBIN:
+    !bkfound
+    !bkfin
+    contig3 = load contig_slot+0 as u64
+    next3 = load next_slot+0 as u64
+    hasdone = ugt contig3, next3
+    !contig3
+    !next3
+    br hasdone -> L_LAGORFLUSH, L_FWAIT1
+L_LAGORFLUSH:
+    !hasdone
+    cntchk2 = and flags, 2
+    br cntchk2 -> L_DOFLUSH2, L_LAGGO
+L_DOFLUSH2:
+    !cntchk2
+    jmp L_DOFLUSH
+L_LAGGO:
+    !cntchk2
+    contig = load contig_slot+0 as u64
+    alldone = uge contig, ns
+    !contig
+    br alldone -> L_ALLDONE, L_LAGCHK
+L_ALLDONE:
+    !alldone
+    jmp L_DOFLUSH
+L_LAGCHK:
+    !alldone
+    contig2 = load contig_slot+0 as u64
+    previdx = sub contig2, 1
+    !contig2
+    poff = mul previdx, 32
+    !previdx
+    pep = ptr_add results, poff
+    !poff
+    prstate = load pep+24 as ptr
+    !pep
+    fend = load prstate+48 as u64
+    !prstate
+    nextv2 = load next_slot+0 as u64
+    noff = mul nextv2, 32
+    !nextv2
+    nep = ptr_add results, noff
+    !noff
+    nrstate = load nep+24 as ptr
+    !nep
+    nend = load nrstate+48 as u64
+    !nrstate
+    needend = add nend, 98304
+    !nend
+    lagok = uge fend, needend
+    !fend
+    !needend
+    br lagok -> L_LAGOK, L_FWAIT0
+L_LAGOK:
+    !lagok
+    jmp L_DOFLUSH
+L_FWAIT0:
+    !lagok
+    jmp L_FWAIT
+
+L_FWAIT1:
+    !hasdone
+    jmp L_FWAIT
+L_FWAIT:
+    claimed = load shared+120 as u64
+    contig4 = load contig_slot+0 as u64
+    caught = uge contig4, claimed
+    !contig4
+    br caught -> L_STALLCHK, L_CONDWAIT
+L_STALLCHK:
+    !caught
+    next5 = load next_slot+0 as u64
+    span5 = sub claimed, next5
+    !next5
+    winsz2 = load shared+232 as u64
+    winfull2 = uge span5, winsz2
+    !span5
+    br winfull2 -> L_RAISEWIN, L_CONDWAIT2
+L_RAISEWIN:
+    !winfull2
+    !claimed
+    nwin = add winsz2, 24
+    !winsz2
+    store shared+232, nwin as u64
+    !nwin
+    cond6 = ptr_add shared, 176
+    cb6 = call @pthread_cond_broadcast(&cond6)
+    !cb6
+    !cond6
+    ul6 = call @pthread_mutex_unlock(&mutex)
+    !ul6
+    !mutex
+    jmp L_FLUSHLOOP
+L_CONDWAIT2:
+    !winfull2
+    !winsz2
+    jmp L_CONDWAIT3
+L_CONDWAIT:
+    !caught
+    jmp L_CONDWAIT3
+L_CONDWAIT3:
+    !claimed
+    cond = ptr_add shared, 176
+    cw = call @pthread_cond_wait(&cond, &mutex)
+    !cw
+    !cond
+    ulw = call @pthread_mutex_unlock(&mutex)
+    !ulw
+    !mutex
+    jmp L_FLUSHLOOP
+L_DOFLUSH:
+    next4 = load next_slot+0 as u64
+    foff = mul next4, 32
+    fep = ptr_add results, foff
+    !foff
+    fcnt = load fep+0 as i64
+    tot0 = load total_slot+0 as i64
+    ntot = add tot0, fcnt
+    !tot0
+    !fcnt
+    store total_slot+0, ntot as i64
+    !ntot
+    frstate = load fep+24 as ptr
+    !fep
+    fbuf = load frstate+0 as ptr
+    flen = load frstate+8 as u64
+    fend2 = load frstate+48 as u64
+    !frstate
+    store frontier_slot+0, fend2 as u64
+    !fend2
+    ulf = call @pthread_mutex_unlock(&mutex)
+    !ulf
+    !mutex
+    cntchk3 = and flags, 2
+    br cntchk3 -> L_FREEB, L_WRITEB
+L_WRITEB:
+    !cntchk3
+    call @__ts_host_out(state, fbuf, flen)
+    call @__ts_host_out_maybe_flush(state)
+    jmp L_FREEB2
+L_FREEB:
+    !cntchk3
+    jmp L_FREEB2
+L_FREEB2:
+    !flen
+    call @free(&fbuf)
+    !fbuf
+    mutex3 = ptr_add shared, 128
+    lk3 = call @pthread_mutex_lock(&mutex3)
+    !lk3
+    nnext = add next4, 1
+    !next4
+    store next_slot+0, nnext as u64
+    store shared+224, nnext as u64
+    store shared+232, 24 as u64
+    !nnext
+    cond3 = ptr_add shared, 176
+    cb3 = call @pthread_cond_broadcast(&cond3)
+    !cb3
+    !cond3
+    ul3 = call @pthread_mutex_unlock(&mutex3)
+    !ul3
+    !mutex3
+    jmp L_FLUSHLOOP
+L_BINPATH:
+    mutex4 = ptr_add shared, 128
+    lk4 = call @pthread_mutex_lock(&mutex4)
+    !lk4
+    store shared+224, ns as u64
+    cond4 = ptr_add shared, 176
+    cb4 = call @pthread_cond_broadcast(&cond4)
+    !cb4
+    !cond4
+    ul4 = call @pthread_mutex_unlock(&mutex4)
+    !ul4
+    !mutex4
+    di_slot = stack_alloc 8
+    dinit = load next_slot+0 as u64
+    store di_slot+0, dinit as u64
+    !dinit
+    jmp L_DRAIN
+L_DRAIN:
+    di = load di_slot+0 as u64
+    dmore = ult di, ns
+    br dmore -> L_DRAINWAIT, L_JOIN2
+L_DRAINWAIT:
+    !dmore
+    mutex5 = ptr_add shared, 128
+    lk5 = call @pthread_mutex_lock(&mutex5)
+    !lk5
+    jmp L_DRAINCHK
+L_DRAINCHK:
+    doff = mul di, 32
+    dep = ptr_add results, doff
+    !doff
+    ddone = load dep+16 as u64
+    ddonev = ne ddone, 0
+    !ddone
+    br ddonev -> L_DRAINGO, L_DRAINCOND
+L_DRAINCOND:
+    !ddonev
+    !dep
+    cond5 = ptr_add shared, 176
+    cw5 = call @pthread_cond_wait(&cond5, &mutex5)
+    !cw5
+    !cond5
+    jmp L_DRAINCHK
+L_DRAINGO:
+    !ddonev
+    dcnt = load dep+0 as i64
+    tot1 = load total_slot+0 as i64
+    ntot1 = add tot1, dcnt
+    !tot1
+    !dcnt
+    store total_slot+0, ntot1 as i64
+    !ntot1
+    drstate = load dep+24 as ptr
+    !dep
+    dbuf = load drstate+0 as ptr
+    !drstate
+    ul5 = call @pthread_mutex_unlock(&mutex5)
+    !ul5
+    !mutex5
+    binkv = load bink_slot+0 as i64
+    dii = bitcast di as i64
+    held = slt dii, binkv
+    !binkv
+    !dii
+    br held -> L_DRAINADV, L_DRAINFREE
+L_DRAINFREE:
+    !held
+    call @free(&dbuf)
+    !dbuf
+    jmp L_DRAINADV2
+L_DRAINADV:
+    !held
+    !dbuf
+    jmp L_DRAINADV2
+L_DRAINADV2:
+    ndi = add di, 1
+    store di_slot+0, ndi as u64
+    !ndi
+    !di
+    jmp L_DRAIN
+L_JOIN2:
+    !dmore
+    !di
+    jmp L_JOINBIN
+L_JOIN:
+    !fmore
+    jmp L_JOINALL
+L_JOINBIN:
+    ji_slot = stack_alloc 8
+    store ji_slot+0, 0 as u64
+    jmp L_JOINLOOP2
+L_JOINALL:
+    ji_slot = stack_alloc 8
+    store ji_slot+0, 0 as u64
+    jmp L_JOINLOOP
+L_JOINLOOP:
+    ji = load ji_slot+0 as u64
+    jmore2 = ult ji, nw
+    br jmore2 -> L_JOINBODY, L_JOINDONE
+L_JOINBODY:
+    !jmore2
+    joff2 = mul ji, 8
+    jhp = ptr_add handles, joff2
+    !joff2
+    jh = load jhp+0 as i32
+    !jhp
+    out_slot = stack_alloc 8
+    store out_slot+0, 0 as u64
+    jst = call @sa_pthread_join(jh, *out_slot)
+    !jst
+    !jh
+    nji = add ji, 1
+    store ji_slot+0, nji as u64
+    !nji
+    !ji
+    jmp L_JOINLOOP
+L_JOINDONE:
+    !jmore2
+    !ji
+    call @__ts_host_out_maybe_flush(state)
+    total = load total_slot+0 as i64
+    iscount = and flags, 2
+    br iscount -> L_EMITC, L_RETCOUNT
 L_EMITC:
     !iscount
     call @__ts_host_out(state, prefbody, preflen)
@@ -26128,17 +26703,39 @@ L_EMITCNUM:
     !totu
     call @__ts_host_out(state, &TSC_NL, 1)
     jmp L_RET
-L_CHKBIN:
-    !iscount
-    isbin = load bin_slot+0 as i64
-    binv = ne isbin, 0
-    !isbin
-    br binv -> L_BINCHK, L_RET2
-L_BINCHK:
-    !binv
-    has = sgt total, 0
-    br has -> L_BINMSG, L_RET3
-L_BINMSG:
+L_JOINLOOP2:
+    ji2 = load ji_slot+0 as u64
+    jmore3 = ult ji2, nw
+    br jmore3 -> L_JOINBODY2, L_BINEMIT
+L_JOINBODY2:
+    !jmore3
+    joff3 = mul ji2, 8
+    jhp2 = ptr_add handles, joff3
+    !joff3
+    jh2 = load jhp2+0 as i32
+    !jhp2
+    out_slot2 = stack_alloc 8
+    store out_slot2+0, 0 as u64
+    jst2 = call @sa_pthread_join(jh2, *out_slot2)
+    !jst2
+    !jh2
+    nji2 = add ji2, 1
+    store ji_slot+0, nji2 as u64
+    !nji2
+    !ji2
+    jmp L_JOINLOOP2
+L_BINEMIT:
+    !jmore3
+    !ji2
+    total2 = load total_slot+0 as i64
+    has = sgt total2, 0
+    br has -> L_BINMAP, L_BINSKIP
+L_BINSKIP:
+    !has
+    total = add total2, 0
+    !total2
+    jmp L_RET
+L_BINMAP:
     !has
     bmap = call @mmap(0, dlen, 1, 2, fd, 0)
     bmapbad = eq bmap, -1
@@ -26146,6 +26743,8 @@ L_BINMSG:
 L_BINNOMAP:
     !bmapbad
     !bmap
+    total = add total2, 0
+    !total2
     jmp L_BINFLUSH
 L_BINMAPOK:
     !bmapbad
@@ -26158,28 +26757,88 @@ L_BINNOMAP2:
     bmun = call @munmap(bmap, dlen)
     !bmun
     !bmap
+    total = add total2, 0
+    !total2
     jmp L_BINFLUSH
 L_BINPREFIX:
     !bhasnul
     bnulpos = sub bnul, bmap
     !bnul
-    call @__ts_host_bin_prefix(bmap, bnulpos, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags, state)
+    bnuli = bitcast bnulpos as i64
+    chunkq = sdiv bnuli, 98304
+    !bnuli
+    chunkm = mul chunkq, 98304
+    !chunkq
+    chunk = bitcast chunkm as u64
+    !chunkm
+    hi_slot = stack_alloc 8
+    hinit = load next_slot+0 as u64
+    store hi_slot+0, hinit as u64
+    !hinit
+    jmp L_HELD
+L_HELD:
+    hi = load hi_slot+0 as u64
+    binkv2 = load bink_slot+0 as i64
+    hii = bitcast hi as i64
+    hmore = slt hii, binkv2
+    !binkv2
+    !hii
+    br hmore -> L_HELDBODY, L_HELDDONE
+L_HELDBODY:
+    !hmore
+    hoff = mul hi, 32
+    hep = ptr_add results, hoff
+    !hoff
+    hrstate = load hep+24 as ptr
+    !hep
+    hbuf = load hrstate+0 as ptr
+    hlen = load hrstate+8 as u64
+    hend = load hrstate+48 as u64
+    !hrstate
+    hfits = ule hend, chunk
+    br hfits -> L_HELDWRITE, L_HELDFREE
+L_HELDWRITE:
+    !hfits
+    call @__ts_host_out(state, hbuf, hlen)
+    store frontier_slot+0, hend as u64
+    !hend
+    jmp L_HELDFREE2
+L_HELDFREE:
+    !hfits
+    !hend
+    jmp L_HELDFREE2
+L_HELDFREE2:
+    !hlen
+    call @free(&hbuf)
+    !hbuf
+    nhi = add hi, 1
+    store hi_slot+0, nhi as u64
+    !nhi
+    !hi
+    jmp L_HELD
+L_HELDDONE:
+    !hmore
+    !hi
+    frontierv = load frontier_slot+0 as u64
+    call @__ts_host_bin_prefix_from(bmap, frontierv, bnulpos, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags, state)
+    !frontierv
     !bnulpos
+    !chunk
     bmun2 = call @munmap(bmap, dlen)
     !bmun2
     !bmap
+    total = add total2, 0
+    !total2
     jmp L_BINFLUSH
 L_BINFLUSH:
     call @__ts_host_out_flush(state)
     call @__ts_host_bin_notice(state, pathbody, pathlen)
     jmp L_RET
-L_RET2:
-    !binv
-    jmp L_RET
-L_RET3:
-    !has
+L_RETCOUNT:
+    !iscount
     jmp L_RET
 L_RET:
+    !handles
     !results
     !shared
     !nw
@@ -27485,6 +28144,80 @@ L_NOTFOUND:
     !dev
     !ino
     return 0
+
+@__ts_host_bin_prefix_from(data: ptr, frontier: u64, nulpos: u64, pathbody: ptr, pathlen: u64, pat: ptr, prefbody: ptr, preflen: u64, prefcolon: i64, flags: i64, state: ptr) -> void:
+L_ENTRY:
+    nuli = bitcast nulpos as i64
+    chunkq = sdiv nuli, 98304
+    !nuli
+    chunkm = mul chunkq, 98304
+    !chunkq
+    chunk = bitcast chunkm as u64
+    !chunkm
+    hasroom = ugt chunk, frontier
+    br hasroom -> L_FINDNL, L_DONE0
+L_DONE0:
+    !hasroom
+    !chunk
+    !data
+    !frontier
+    !nulpos
+    !pathbody
+    !pathlen
+    !pat
+    !prefbody
+    !preflen
+    !prefcolon
+    !flags
+    !state
+    return
+L_FINDNL:
+    !hasroom
+    span = sub chunk, frontier
+    !chunk
+    base = ptr_add data, frontier
+    nlp = call @memrchr(&base, 10, span)
+    !span
+    hasnl = ne nlp, 0
+    br hasnl -> L_EMIT, L_DONE1
+L_DONE1:
+    !hasnl
+    !nlp
+    !base
+    !data
+    !frontier
+    !nulpos
+    !pathbody
+    !pathlen
+    !pat
+    !prefbody
+    !preflen
+    !prefcolon
+    !flags
+    !state
+    return
+L_EMIT:
+    !hasnl
+    rel = sub nlp, base
+    !nlp
+    endpos = add rel, 1
+    !rel
+    r = call @__ts_host_grep_buf_core(base, endpos, pathbody, pathlen, pat, prefbody, preflen, prefcolon, flags, state, 1, 0, 1)
+    !r
+    !endpos
+    !base
+    !data
+    !frontier
+    !nulpos
+    !pathbody
+    !pathlen
+    !pat
+    !prefbody
+    !preflen
+    !prefcolon
+    !flags
+    !state
+    return
 
 @__ts_host_bin_prefix(data: ptr, nulpos: u64, pathbody: ptr, pathlen: u64, pat: ptr, prefbody: ptr, preflen: u64, prefcolon: i64, flags: i64, state: ptr) -> void:
 L_ENTRY:

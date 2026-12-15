@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # ftest: GNU -R follow + big-bin 98304 alignment vs GNU grep -F.
 import os, shutil, subprocess, sys
-ROOT = "/media/vdb/sunny/sagrep-rcorr/ftest-tree"
-BINS = "/media/vdb/sunny/sagrep-rcorr/ftest-bins"
-SA = "/media/vdb/sunny/sagrep-rcorr/sagrep-rcorr"
+ROOT = "/media/vdb/sunny/sagrep-stream/ftest-tree"
+BINS = "/media/vdb/sunny/sagrep-stream/ftest-bins"
+SA = sys.argv[1] if len(sys.argv) > 1 else "/media/vdb/sunny/sagrep-stream/sagrep-stream"
 GNU = "/usr/bin/grep"
 shutil.rmtree(ROOT, ignore_errors=True)
 shutil.rmtree(BINS, ignore_errors=True)

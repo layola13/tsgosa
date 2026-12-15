@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 # ftest_fifo: sagrep fifo vs GNU grep -F exact (rc/stdout sorted/stderr norm).
 import os, subprocess, threading, shutil, sys, time
-SA = sys.argv[1] if len(sys.argv) > 1 else "./sagrep-fifo"
-ROOT = "/media/vdb/sunny/sagrep-fifo/ftree"
+SA = sys.argv[1] if len(sys.argv) > 1 else "./sagrep-stream"
+ROOT = "/media/vdb/sunny/sagrep-stream/ftree"
 shutil.rmtree(ROOT, ignore_errors=True)
 os.makedirs(ROOT + "/sub")
 open(ROOT + "/a.txt", "w").write("hello needle\nfoo\n")
 open(ROOT + "/sub/b.txt", "w").write("needle here\nbar\n")
 os.mkfifo(ROOT + "/pipe1")
 os.mkfifo(ROOT + "/sub/pipe2")
-PIPEX = "/media/vdb/sunny/sagrep-fifo/pipeX"
+PIPEX = "/media/vdb/sunny/sagrep-stream/pipeX"
 try: os.unlink(PIPEX)
 except FileNotFoundError: pass
 os.mkfifo(PIPEX)

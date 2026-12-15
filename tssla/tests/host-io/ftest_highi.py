@@ -6,8 +6,8 @@
 #  - bin notice format -> "BIN X"; prog name -> "PROG:"
 import os, re, shutil, subprocess, sys
 
-ROOT = "/media/vdb/sunny/sagrep-rcorr/ftest-hi"
-SA = sys.argv[1] if len(sys.argv) > 1 else "/media/vdb/sunny/sagrep-rcorr/sagrep"
+ROOT = "/media/vdb/sunny/sagrep-stream/ftest-hi"
+SA = sys.argv[1] if len(sys.argv) > 1 else "/media/vdb/sunny/sagrep-stream/sagrep"
 GNU = ["/usr/bin/grep", "-F"]
 
 def setup():
@@ -98,7 +98,7 @@ def main():
             fails += 1
             print("FAIL", args, "rc", sa.returncode, gnu.returncode,
                   "outlen", len(so), len(go), "err", se[:120], ge[:120])
-    base = "/media/vdb/sunny/sagrep-rcorr/sagrep-base"
+    base = "/media/vdb/sunny/sagrep-stream/sagrep-base"
     for args in BASE_CASES:
         sa = subprocess.run([SA, "-F"] + args, cwd=ROOT, capture_output=True)
         bs = subprocess.run(["/usr/bin/grep", "-F"] + args, cwd=ROOT, capture_output=True)
