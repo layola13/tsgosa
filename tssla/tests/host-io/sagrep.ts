@@ -87,7 +87,7 @@ function main(): void {
     const arg = argv[i];
     if (!noMoreOpts && arg === "--") {
       noMoreOpts = true;
-    } else if (!noMoreOpts && !havePattern && !optFiles && arg.length > 1 && arg.charAt(0) === "-") {
+    } else if (!noMoreOpts && !havePattern && arg.length > 1 && arg.charAt(0) === "-") {
       if (arg === "--files") {
         optFiles = true;
       } else {

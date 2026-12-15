@@ -1,0 +1,20 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "fifo_route": {
+      "type": "choice",
+      "choice": "A_full_gnu_R_fifo",
+      "confidence": 0.52,
+      "probabilities": {
+        "A_full_gnu_R_fifo": 0.64,
+        "B_R_search_no_files": 0.13,
+        "C_keep_skip_register": 0.22,
+        "D_nonblock_open": 0.01
+      }
+    }
+  },
+  "usage": {
+    "input_tokens": 1015,
+    "output_tokens": 66
+  }
+}
