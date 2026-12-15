@@ -22,7 +22,7 @@ def ab(label, cases, reps=15):
           " ".join(f"{k}={statistics.median(v):.2f}/{min(v):.2f}ms flt{int(statistics.median(fs[k]))}"
                    for k, v in ts.items()), flush=True)
 
-B = {"base": "./sagrep-base", "stream": "./sagrep-stream"}
+B = {"base": "./sagrep-base", "nf": "./sagrep-nf"}
 rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 2
 for r in range(rounds):
     ab("high", {k: [v, "-F", "--", "needle-xyz", "corpus/high.txt"] for k, v in B.items()}, 15)

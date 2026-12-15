@@ -1,5 +1,5 @@
 import os,statistics,subprocess,sys,time
-os.chdir("/media/vdb/sunny/sagrep-stream")
+os.chdir("/media/vdb/sunny/sagrep-nfaults")
 def ab(label,cases,reps=15):
     ts={k:[] for k in cases}
     for i in range(reps+3):
