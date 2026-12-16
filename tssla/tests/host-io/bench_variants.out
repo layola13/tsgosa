@@ -1,0 +1,33 @@
+== round 1 load [6.29, 6.46, 5.38]
+low-hit load [5.29, 6.22, 5.32]
+  s256         wall med   118.61 min    96.95 p25   104.42 cpu med    56.15 min    45.78 minflt 1449
+  v1           wall med   190.30 min   104.24 p25   117.01 cpu med   123.78 min    48.23 minflt 1740
+  v2           wall med   108.16 min    92.05 p25   103.17 cpu med    58.66 min    43.93 minflt 1738
+  v3           wall med   109.95 min    94.76 p25   104.67 cpu med    60.10 min    44.19 minflt 1741
+high-hit load [5.21, 6.11, 5.31]
+  s256         wall med   301.86 min   205.94 p25   291.23 cpu med   297.71 min   152.40 minflt 6662
+  v1           wall med   312.60 min   193.23 p25   300.00 cpu med   302.82 min   150.13 minflt 7112
+  v2           wall med   301.28 min   203.75 p25   281.43 cpu med   314.35 min   150.87 minflt 6908
+  v3           wall med   303.11 min   209.55 p25   284.49 cpu med   431.27 min   148.22 minflt 7280
+low-c load [5.19, 6.09, 5.31]
+  s256         wall med    86.79 min    12.97 p25    18.35 cpu med   108.61 min    34.64 minflt 1206
+  v1           wall med    80.83 min    13.51 p25    17.68 cpu med    38.97 min    33.17 minflt 1284
+  v2           wall med    84.78 min    10.37 p25    18.80 cpu med    98.75 min    32.62 minflt 1284
+  v3           wall med    87.35 min    12.40 p25    20.49 cpu med   101.87 min    32.49 minflt 1284
+== round 2 load [5.19, 6.09, 5.31]
+low-hit load [4.04, 5.77, 5.22]
+  s256         wall med   117.57 min    93.96 p25   106.80 cpu med    59.28 min    45.96 minflt 1385
+  v1           wall med   115.02 min    22.10 p25   102.67 cpu med    61.92 min    47.89 minflt 1740
+  v2           wall med   105.98 min    90.71 p25    99.78 cpu med   106.79 min    42.98 minflt 1739
+  v3           wall med   103.02 min    87.53 p25    98.79 cpu med   109.77 min    45.63 minflt 1743
+high-hit load [3.01, 5.39, 5.11]
+  s256         wall med   397.50 min   294.96 p25   384.11 cpu med   442.54 min   224.96 minflt 7166
+  v1           wall med   308.97 min   292.82 p25   302.15 cpu med   298.70 min   151.11 minflt 7174
+  v2           wall med   306.87 min   213.53 p25   291.36 cpu med   300.26 min   183.84 minflt 7044
+  v3           wall med   304.98 min   209.23 p25   288.36 cpu med   296.77 min   142.67 minflt 6886
+low-c load [3.33, 5.38, 5.11]
+  s256         wall med    87.78 min    13.39 p25    17.48 cpu med   104.32 min    34.82 minflt 1208
+  v1           wall med    87.21 min    13.50 p25    20.36 cpu med   101.46 min    33.75 minflt 1285
+  v2           wall med    88.72 min    15.81 p25    86.79 cpu med   109.27 min    32.37 minflt 1281
+  v3           wall med    88.95 min    13.05 p25    20.11 cpu med   105.68 min    33.50 minflt 1284
+BENCH_VARIANTS_DONE
