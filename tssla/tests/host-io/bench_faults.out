@@ -1,0 +1,23 @@
+== round 1 load [5.79, 7.96, 9.68]
+  low   base  wall med/min   298.99/   98.14 cpu med/min   123.72/   58.40 minflt med 1179 min 1073
+  low   s256  wall med/min   299.63/  111.79 cpu med/min   119.30/   48.44 minflt med 1382 min 1317
+  high  base  wall med/min   626.54/  324.55 cpu med/min   286.89/  151.67 minflt med 4112 min 3214
+  high  s256  wall med/min   612.24/  318.12 cpu med/min   385.27/  207.29 minflt med 6704 min 4922
+  -i    base  wall med/min   575.25/  313.11 cpu med/min   356.88/  142.13 minflt med 4442 min 3359
+  -i    s256  wall med/min   581.10/  389.02 cpu med/min   337.43/  193.55 minflt med 6492 min 5600
+  -c    base  wall med/min   197.82/   96.59 cpu med/min   263.89/   50.75 minflt med 1208 min 906
+  -c    s256  wall med/min   195.02/   97.74 cpu med/min   193.87/   52.45 minflt med 1209 min 1009
+  -n    base  wall med/min   592.40/  417.43 cpu med/min   653.62/  420.59 minflt med 3829 min 3417
+  -n    s256  wall med/min   601.96/  378.71 cpu med/min   719.89/  371.43 minflt med 3835 min 3520
+== round 2 load [6.13, 7.66, 9.43]
+  low   base  wall med/min   208.77/  100.39 cpu med/min   123.95/   60.34 minflt med 1175 min 1106
+  low   s256  wall med/min   193.33/  110.99 cpu med/min   119.47/   50.42 minflt med 1448 min 1317
+  high  base  wall med/min   504.81/  295.46 cpu med/min   294.53/  153.35 minflt med 3860 min 3107
+  high  s256  wall med/min   490.72/  307.49 cpu med/min   361.06/  140.35 minflt med 6206 min 5075
+  -i    base  wall med/min   501.11/  296.69 cpu med/min   347.49/  130.85 minflt med 4430 min 3332
+  -i    s256  wall med/min   422.17/  219.24 cpu med/min   351.25/  145.55 minflt med 6550 min 5239
+  -c    base  wall med/min   183.24/   98.00 cpu med/min   258.87/  119.01 minflt med 1207 min 908
+  -c    s256  wall med/min   104.62/   23.26 cpu med/min   194.76/   51.37 minflt med 1211 min 956
+  -n    base  wall med/min   709.56/  484.07 cpu med/min   777.70/  368.40 minflt med 3931 min 3311
+  -n    s256  wall med/min   788.49/  407.77 cpu med/min   776.38/  361.55 minflt med 4144 min 3318
+FAULTS_BENCH_DONE

@@ -1,0 +1,44 @@
+host b8b97e28cd3c load 0.74 1.24 1.57
+fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
+build rc=0
+-rwxr-xr-x 1 root root 722120 Dec 16 01:50 sagrep
+	linux-vdso.so.1 (0x00007ffe69542000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f7232fe7000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007f723320a000)
+76c815cdac1b6cdd0e7cc9a1ef417febfc955685f539e5a75918e8c9fb6bff3f  sagrep
+spot high-c sa/bg/rg:
+595239
+595239
+595239
+spot low-c sa/bg:
+1162
+1162
+spot sci-r diff lines:
+0
+spot files sa/rg:
+547
+547
+spot high md5 sa/rg:
+3c50884ed55d9e3d19f8dd3b702350ff  -
+3c50884ed55d9e3d19f8dd3b702350ff  -
+load before grid 0.84 1.25 1.57
+== round 1 load [0.84, 1.25, 1.57]
+high load [1.5, 1.38, 1.61] sa=31.16/28.79 bg=39.01/37.69 rg=92.58/89.89
+-i load [1.64, 1.42, 1.62] sa=28.86/23.05 bg=47.59/32.33 rg=164.71/160.32
+low load [1.64, 1.42, 1.62] sa=10.17/9.38 bg=9.76/8.70 rg=22.92/21.37
+-c load [1.75, 1.44, 1.63] sa=9.66/9.35 bg=11.41/11.00 rg=74.65/72.95
+sci-r load [1.75, 1.44, 1.63] sa=5.42/4.90 bg=5.25/4.88 rg=8.69/7.66
+5000-r load [1.75, 1.44, 1.63] sa=12.69/10.94 bg=15.34/13.08 rg=29.42/25.97
+-l load [1.75, 1.44, 1.63] sa=4.54/4.17 bg=5.31/4.65 rg=7.67/7.33
+--files load [1.75, 1.44, 1.63] sa=1.79/1.70 bg=2.73/2.55 rg=5.37/4.44
+== round 2 load [1.75, 1.44, 1.63]
+high load [2.08, 1.53, 1.65] sa=32.85/29.70 bg=39.24/36.96 rg=92.09/89.78
+-i load [2.8, 1.68, 1.7] sa=28.57/23.20 bg=47.09/30.57 rg=163.25/159.66
+low load [2.8, 1.68, 1.7] sa=9.96/9.51 bg=9.43/8.72 rg=22.81/22.23
+-c load [2.65, 1.67, 1.7] sa=9.82/9.29 bg=11.44/10.93 rg=74.70/73.29
+sci-r load [2.65, 1.67, 1.7] sa=5.32/5.01 bg=5.41/4.89 rg=8.63/7.71
+5000-r load [3.32, 1.83, 1.75] sa=11.39/10.77 bg=13.70/12.59 rg=26.55/25.63
+-l load [3.32, 1.83, 1.75] sa=4.37/3.97 bg=4.52/4.14 rg=7.81/6.64
+--files load [3.32, 1.83, 1.75] sa=1.75/1.67 bg=2.51/2.38 rg=4.43/4.18
+load after grid 3.32 1.83 1.75
+GRID24_S256_DONE

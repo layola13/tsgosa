@@ -1,0 +1,81 @@
+patched ok
+=== build ===
+fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
+build rc=0
+-rwxr-xr-x 1 root root 722120 Dec 16 09:39 sagrep-s256
+	linux-vdso.so.1 (0x00007a568d743000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007a568d400000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007a568d745000)
+=== verify check ===
+sagrep-s256: 21 small grep comparisons and 5 specification cases passed
+sagrep-s256: 7 byte-for-byte three-way small comparisons passed
+sagrep-s256: 'allocator' sci src three-way sorted diff empty (10833 lines)
+sagrep-s256: 'pub fn' sci src three-way sorted diff empty (4291 lines)
+sagrep-s256: 'error.OutOfMemory' sci src three-way sorted diff empty (182 lines)
+sagrep-s256: -l and --files sorted comparisons passed
+sagrep-s256: large-file split, match order and late NUL passed
+verify rc=0
+=== gen corpus ===
+tree done
+giant.txt 10282891
+giantbin.bin 10282891
+446M	corpus
+=== ftest_nf ===
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 1026, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+  File "/usr/lib/python3.12/subprocess.py", line 1955, in _execute_child
+    raise child_exception_type(errno_num, err_msg, err_filename)
+FileNotFoundError: [Errno 2] No such file or directory: './sagrep'
+=== ftest_stream ===
+/media/vdb/sunny/sagrep-s256/sagrep-s256: 60/61 exact vs GNU
+  FAIL ['--', 'needle-xyz'] rc 0/0 lines 585/878 dlines -293 outbytes 49140/73752 errmatch True
+=== bincheck ===
+bin repeats 30/30 exact
+threads 1/2/8 plain+i 36/36 exact
+=== ftest_fifo ===
+ok fifo operand no writer blocks both block
+ok --files -R lists fifo+links
+ok --files -R order
+ok --files plain regular only
+ftest_fifo 22/22
+=== ftest_rcorr ===
+ftest_rcorr 151/151 pass
+=== ftest_symlink ===
+['-F', '-r', '--', 'needle', 'linkroot'] md5 sorted unique 1
+['-F', '-r', '-c', '--', 'needle', 'linkroot'] md5 sorted unique 1
+['--files', 'linkroot'] md5 sorted unique 1
+known-divergence base-parity ['-F', '-r', '--', 'zzqqxx', 'real'] True
+known-divergence base-parity ['-F', '-r', '--', 'zzqqxx', 'linkroot'] True
+=== ftest_residual ===
+ok R-tree (GNU -R)
+ok R-single (GNU -R)
+ok R-combined (GNU -R)
+ok rR-combined (GNU -R)
+ftest_residual 38/38
+=== ftest_highi ===
+ftest_highi 100/100
+=== md5 sorted unique ===
+25ebb5b813d238159b0adf7b231ddf62  -
+25ebb5b813d238159b0adf7b231ddf62  -
+25ebb5b813d238159b0adf7b231ddf62  -
+=== md5 -n x3 ===
+4ae06f89f5c5668ef0d3ae77a73087e6  -
+4ae06f89f5c5668ef0d3ae77a73087e6  -
+4ae06f89f5c5668ef0d3ae77a73087e6  -
+=== md5 plain/-i/-c vs base ===
+args: -F needle-xyz corpus/high.txt
+3c50884ed55d9e3d19f8dd3b702350ff  -
+3c50884ed55d9e3d19f8dd3b702350ff  -
+args: -i -F NEEDLE-XYZ corpus/high.txt
+3c50884ed55d9e3d19f8dd3b702350ff  -
+3c50884ed55d9e3d19f8dd3b702350ff  -
+args: -c -F needle-xyz corpus/high.txt
+b0006a1591a3937fe04b48b9c62130b0  -
+b0006a1591a3937fe04b48b9c62130b0  -
+args: -F needle-xyz corpus/low.txt
+d41d8cd98f00b204e9800998ecf8427e  -
+d41d8cd98f00b204e9800998ecf8427e  -
+/dev/vdb        492G  428G   39G  92% /media/vdb
+13.11 10.77 10.84
+FTEST_S256_DONE

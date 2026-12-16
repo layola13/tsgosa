@@ -1,0 +1,32 @@
+import os, resource, statistics, subprocess
+os.chdir("/media/vdb/sunny/sagrep-s256")
+P="needle-xyz"
+def run(cmd):
+    e=dict(os.environ, LC_ALL="C")
+    r0=resource.getrusage(resource.RUSAGE_CHILDREN)
+    import time; t=time.perf_counter()
+    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=e)
+    wall=(time.perf_counter()-t)*1e3
+    r1=resource.getrusage(resource.RUSAGE_CHILDREN)
+    cpu=((r1.ru_utime-r0.ru_utime)+(r1.ru_stime-r0.ru_stime))*1e3
+    return wall, cpu, r1.ru_minflt-r0.ru_minflt
+cells={
+ "low":  ["-F","--",P,"bench/low.txt"],
+ "high": ["-F","--",P,"corpus/high.txt"],
+ "-i":   ["-i","-F","--","NEEDLE-XYZ","corpus/high.txt"],
+ "-c":   ["-F","-c","--",P,"corpus/high.txt"],
+ "-n":   ["-n","-F","--",P,"corpus/high.txt"],
+}
+for rnd in range(2):
+    print(f"== round {rnd+1} load {[round(x,2) for x in os.getloadavg()]}", flush=True)
+    for label,args in cells.items():
+        data={"base":[],"s256":[]}
+        for i in range(18):
+            for k in ("base","s256"):
+                v=run([f"./sagrep-{k}"]+args)
+                if i>=3: data[k].append(v)
+        for k,vs in data.items():
+            med=[statistics.median([v[j] for v in vs]) for j in range(3)]
+            mn=[min(v[j] for v in vs) for j in range(3)]
+            print(f"  {label:5s} {k:5s} wall med/min {med[0]:8.2f}/{mn[0]:8.2f} cpu med/min {med[1]:8.2f}/{mn[1]:8.2f} minflt med {int(med[2])} min {int(mn[2])}", flush=True)
+print("FAULTS_BENCH_DONE")

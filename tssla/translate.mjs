@@ -26565,7 +26565,7 @@ L_NSDONE0:
     br cntf -> L_NSCNT, L_NSPLAIN
 L_NSPLAIN:
     !cntf
-    ns0 = udiv dlen, 131072
+    ns0 = udiv dlen, 262144
     jmp L_NSDONE1
 L_NSCNT:
     !cntf
