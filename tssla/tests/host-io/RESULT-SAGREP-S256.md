@@ -35,10 +35,14 @@ Binary rebuilt 722,120 B libc-only on both boxes
 - negatives 9/9 REJECT same codes.
 - prim sha ab8da104...f094281.
 - oracle 169 (TSSLA_DATE_TZ=UTC, serial, vs nfaultsland
-  baseline): IN PROGRESS at submit time, 102/169 results
-  at 11:48 CST under load1 8-24; compare pending.
-  RESULT will be updated when compare lands; no oracle
-  verdict is claimed yet.
+  baseline): completed 14:38 CST (submitted at 102/169
+  11:48 under load1 8-24 to meet muse 11:40 accounting
+  point, compare updated here after). items 169,
+  missing [] both sides; verdict counts both
+  61 REJECT / 93 OK / 15 TRANSLATED; verdict changes 0;
+  sha changes 0; NEW FAILURES [].
+  (oracle-compare-s256.log; land RESULT-s256.md sha
+  c1ed4548 on box.)
 - ftest (ftest.log): verify.py check rc0; ftest_nf
   115/115; ftest_stream 60/61 (only FAIL big stdin pipe
   registered item, lines 585/878); bin 30/30; threads
@@ -111,5 +115,8 @@ FFed; landing + C segment scheduling await muse ruling).
 sala sagrep-tsa-sunny synced. Evidence in
 ~/workspace/v_extends/sagrep-s256/ mirrored box
 /media/vdb/sunny/sagrep-s256/ (25027) and
-/content/sunny-s256/ (25024 grid). Oracle compare update
-owed when the serial run finishes.
+/content/sunny-s256/ (25024 grid). First submit
+task-s256 184a50c8 / sala d89db6ac at oracle 102/169;
+this RESULT revision carries the completed oracle
+compare. Segment caches/corpus cleared same round,
+source trees kept.
