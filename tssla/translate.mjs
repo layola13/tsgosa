@@ -27831,6 +27831,22 @@ L_SPAWNDONE:
     store j_slot+0, 0 as u64
     bk_slot = stack_alloc 8
     store bk_slot+0, -1 as i64
+    bb_slot = stack_alloc 8
+    bbufs0 = alloc 256
+    store bb_slot+0, bbufs0 as ptr
+    !bbufs0
+    bl_slot = stack_alloc 8
+    blens0 = alloc 256
+    store bl_slot+0, blens0 as ptr
+    !blens0
+    bc_slot = stack_alloc 8
+    bcaps0 = alloc 256
+    store bc_slot+0, bcaps0 as ptr
+    !bcaps0
+    bk2_slot = stack_alloc 8
+    store bk2_slot+0, 0 as u64
+    bi2_slot = stack_alloc 8
+    store bi2_slot+0, 0 as u64
     jmp L_FLUSHLOOP
 L_FLUSHLOOP:
     nextv = load next_slot+0 as u64
@@ -28045,87 +28061,254 @@ L_CONDWAIT3:
     !mutex
     jmp L_FLUSHLOOP
 L_DOFLUSH:
-    next4 = load next_slot+0 as u64
-    foff = mul next4, 32
-    fep = ptr_add results, foff
-    !foff
-    fcnt = load fep+0 as i64
-    tot0 = load total_slot+0 as i64
-    ntot = add tot0, fcnt
-    !tot0
-    !fcnt
-    store total_slot+0, ntot as i64
-    !ntot
-    frstate = load fep+24 as ptr
-    !fep
-    fbuf = load frstate+0 as ptr
-    flen = load frstate+8 as u64
-    fend2 = load frstate+48 as u64
-    fcap = load frstate+16 as u64
-    !frstate
-    store frontier_slot+0, fend2 as u64
-    !fend2
-    ulf = call @pthread_mutex_unlock(&mutex)
-    !ulf
-    !mutex
-    cntchk3 = and flags, 2
-    br cntchk3 -> L_FREEB, L_WRITEB
-L_WRITEB:
-    !cntchk3
-    call @__ts_host_out(state, fbuf, flen)
-    call @__ts_host_out_maybe_flush(state)
-    jmp L_FREEB2
-L_FREEB:
-    !cntchk3
-    jmp L_FREEB2
-L_FREEB2:
-    !flen
-    mutex3 = ptr_add shared, 128
-    lk3 = call @pthread_mutex_lock(&mutex3)
-    !lk3
-    pushok = uge fcap, 16
-    br pushok -> L_FPUSH, L_FFREEIT
-L_FPUSH:
-    !pushok
-    oldhead = load shared+288 as ptr
-    store fbuf+0, oldhead as ptr
-    !oldhead
-    store fbuf+8, fcap as u64
-    !fcap
-    store shared+288, fbuf as ptr
-    !fbuf
-    jmp L_FADV
-L_FFREEIT:
-    !pushok
-    !fcap
-    call @free(&fbuf)
-    !fbuf
-    jmp L_FADV
-L_FADV:
-    nnext = add next4, 1
-    !next4
-    store next_slot+0, nnext as u64
-    store shared+224, nnext as u64
+    bnext = load next_slot+0 as u64
+    bcontig = load contig_slot+0 as u64
+    bkmax0 = sub bcontig, bnext
+    bkcap = ugt bkmax0, 32
+    br bkcap -> L_BKCAP, L_BKKEEP
+L_BKCAP:
+    !bkcap
+    !bkmax0
+    store bk2_slot+0, 32 as u64
+    jmp L_BFRONT
+L_BKKEEP:
+    !bkcap
+    store bk2_slot+0, bkmax0 as u64
+    !bkmax0
+    jmp L_BFRONT
+L_BFRONT:
+    bprev = sub bcontig, 1
+    bpoff = mul bprev, 32
+    !bprev
+    bpep = ptr_add results, bpoff
+    !bpoff
+    bprs = load bpep+24 as ptr
+    !bpep
+    bfront = load bprs+48 as u64
+    !bprs
+    store bi2_slot+0, 0 as u64
+    jmp L_BCOLLECT
+L_BCOLLECT:
+    bi = load bi2_slot+0 as u64
+    bk = load bk2_slot+0 as u64
+    bmore = ult bi, bk
+    !bk
+    br bmore -> L_BCAND, L_BCOLLECTDONE
+L_BCAND:
+    !bmore
+    bfirst = eq bi, 0
+    br bfirst -> L_BTAKE0, L_BLAGCHK
+L_BTAKE0:
+    !bfirst
+    jmp L_BTAKE
+L_BLAGCHK:
+    !bfirst
+    ball = uge bcontig, ns
+    br ball -> L_BTAKE2, L_BLAGGO
+L_BTAKE2:
+    !ball
+    jmp L_BTAKE
+L_BLAGGO:
+    !ball
+    bidx = add bnext, bi
+    boff = mul bidx, 32
+    !bidx
+    bep = ptr_add results, boff
+    !boff
+    brs = load bep+24 as ptr
+    !bep
+    bend = load brs+48 as u64
+    !brs
+    bneed = add bend, 98304
+    !bend
+    blagok = uge bfront, bneed
+    !bneed
+    br blagok -> L_BTAKE3, L_BSTOP
+L_BTAKE3:
+    !blagok
+    jmp L_BTAKE
+L_BSTOP:
+    !blagok
+    store bk2_slot+0, bi as u64
+    !bi
+    jmp L_BCOLLECTDONE2
+L_BTAKE:
+    bidx2 = add bnext, bi
+    boff2 = mul bidx2, 32
+    !bidx2
+    bep2 = ptr_add results, boff2
+    !boff2
+    bcnt = load bep2+0 as i64
+    btot = load total_slot+0 as i64
+    bntot = add btot, bcnt
+    !btot
+    !bcnt
+    store total_slot+0, bntot as i64
+    !bntot
+    brs2 = load bep2+24 as ptr
+    !bep2
+    bbuf = load brs2+0 as ptr
+    blen = load brs2+8 as u64
+    bcap = load brs2+16 as u64
+    bend2 = load brs2+48 as u64
+    !brs2
+    store frontier_slot+0, bend2 as u64
+    !bend2
+    bioff = mul bi, 8
+    bbufs = load bb_slot+0 as ptr
+    bbp = ptr_add bbufs, bioff
+    !bbufs
+    store bbp+0, bbuf as ptr
+    !bbp
+    !bbuf
+    blens = load bl_slot+0 as ptr
+    blp = ptr_add blens, bioff
+    !blens
+    store blp+0, blen as u64
+    !blp
+    !blen
+    bcaps = load bc_slot+0 as ptr
+    bcp = ptr_add bcaps, bioff
+    !bcaps
+    store bcp+0, bcap as u64
+    !bcp
+    !bcap
+    !bioff
+    bni = add bi, 1
+    store bi2_slot+0, bni as u64
+    !bni
+    !bi
+    jmp L_BCOLLECT
+L_BCOLLECTDONE:
+    !bmore
+    jmp L_BCOLLECTDONE2
+L_BCOLLECTDONE2:
+    !bfront
+    !bcontig
+    bkf = load bk2_slot+0 as u64
+    bnnext = add bnext, bkf
+    !bnext
+    !bkf
+    store next_slot+0, bnnext as u64
+    store shared+224, bnnext as u64
     store shared+232, 24 as u64
-    !nnext
-    wcnt_cond3 = load shared+304 as u64
-    whas_cond3 = ne wcnt_cond3, 0
-    !wcnt_cond3
-    br whas_cond3 -> L_BC_cond3, L_BCNO_cond3
-L_BC_cond3:
-    !whas_cond3
-    cond3 = ptr_add shared, 240
-    cb3 = call @pthread_cond_broadcast(&cond3)
-    !cb3
-    !cond3
-    jmp L_BCDONE_cond3
-L_BCNO_cond3:
-    !whas_cond3
-    jmp L_BCDONE_cond3
-L_BCDONE_cond3:
-    ul3 = call @pthread_mutex_unlock(&mutex3)
-    !ul3
-    !mutex3
+    !bnnext
+    bwcnt = load shared+304 as u64
+    bwhas = ne bwcnt, 0
+    !bwcnt
+    br bwhas -> L_BBC, L_BBCNO
+L_BBC:
+    !bwhas
+    bcond = ptr_add shared, 240
+    bcb = call @pthread_cond_broadcast(&bcond)
+    !bcb
+    !bcond
+    jmp L_BBCDONE
+L_BBCNO:
+    !bwhas
+    jmp L_BBCDONE
+L_BBCDONE:
+    bul = call @pthread_mutex_unlock(&mutex)
+    !bul
+    !mutex
+    store bi2_slot+0, 0 as u64
+    jmp L_BWRITE
+L_BWRITE:
+    bwi = load bi2_slot+0 as u64
+    bwk = load bk2_slot+0 as u64
+    bwmore = ult bwi, bwk
+    !bwk
+    br bwmore -> L_BWRITEBODY, L_BWRITEDONE
+L_BWRITEBODY:
+    !bwmore
+    bcntchk = and flags, 2
+    br bcntchk -> L_BWRITENEXT, L_BWRITEGO
+L_BWRITENEXT:
+    !bcntchk
+    jmp L_BWRITEADV
+L_BWRITEGO:
+    !bcntchk
+    bwioff = mul bwi, 8
+    bwbufs = load bb_slot+0 as ptr
+    bwbpp = ptr_add bwbufs, bwioff
+    !bwbufs
+    bwbuf = load bwbpp+0 as ptr
+    !bwbpp
+    bwlens = load bl_slot+0 as ptr
+    bwlpp = ptr_add bwlens, bwioff
+    !bwlens
+    bwlen = load bwlpp+0 as u64
+    !bwlpp
+    !bwioff
+    call @__ts_host_out(state, bwbuf, bwlen)
+    !bwbuf
+    !bwlen
+    call @__ts_host_out_maybe_flush(state)
+    jmp L_BWRITEADV
+L_BWRITEADV:
+    bnwi = add bwi, 1
+    store bi2_slot+0, bnwi as u64
+    !bnwi
+    !bwi
+    jmp L_BWRITE
+L_BWRITEDONE:
+    !bwmore
+    !bwi
+    bmutex3 = ptr_add shared, 128
+    blk3 = call @pthread_mutex_lock(&bmutex3)
+    !blk3
+    store bi2_slot+0, 0 as u64
+    jmp L_BPUSH
+L_BPUSH:
+    bpi = load bi2_slot+0 as u64
+    bpk = load bk2_slot+0 as u64
+    bpmore = ult bpi, bpk
+    !bpk
+    br bpmore -> L_BPUSHBODY, L_BPUSHDONE
+L_BPUSHBODY:
+    !bpmore
+    bpioff = mul bpi, 8
+    bpbufs = load bb_slot+0 as ptr
+    bpbpp = ptr_add bpbufs, bpioff
+    !bpbufs
+    bpbuf = load bpbpp+0 as ptr
+    !bpbpp
+    bpcaps = load bc_slot+0 as ptr
+    bpcpp = ptr_add bpcaps, bpioff
+    !bpcaps
+    bpcap = load bpcpp+0 as u64
+    !bpcpp
+    !bpioff
+    bpushok = uge bpcap, 16
+    br bpushok -> L_BFPUSH, L_BFFREE
+L_BFPUSH:
+    !bpushok
+    boldhead = load shared+288 as ptr
+    store bpbuf+0, boldhead as ptr
+    !boldhead
+    store bpbuf+8, bpcap as u64
+    !bpcap
+    store shared+288, bpbuf as ptr
+    !bpbuf
+    jmp L_BPUSHADV
+L_BFFREE:
+    !bpushok
+    !bpcap
+    call @free(&bpbuf)
+    !bpbuf
+    jmp L_BPUSHADV
+L_BPUSHADV:
+    bnpi = add bpi, 1
+    store bi2_slot+0, bnpi as u64
+    !bnpi
+    !bpi
+    jmp L_BPUSH
+L_BPUSHDONE:
+    !bpmore
+    !bpi
+    bul3 = call @pthread_mutex_unlock(&bmutex3)
+    !bul3
+    !bmutex3
     jmp L_FLUSHLOOP
 L_BINPATH:
     mutex4 = ptr_add shared, 128

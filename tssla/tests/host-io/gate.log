@@ -1,186 +1,77 @@
-gate start 00:53:10 load 4.82 14.17 17.79
-patched ok
-=== build v4 ===
-wrote v4 1123247
-fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
-build rc=0
--rwxr-xr-x 1 root root 735488 Dec 17 00:57 sagrep-itoalow
-	linux-vdso.so.1 (0x000079e1abd30000)
-	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000079e1aba00000)
-	/lib64/ld-linux-x86-64.so.2 (0x000079e1abd32000)
-=== verify check ===
-sagrep-itoalow: 21 small grep comparisons and 5 specification cases passed
-sagrep-itoalow: 7 byte-for-byte three-way small comparisons passed
-sagrep-itoalow: 'allocator' sci src three-way sorted diff empty (10833 lines)
-sagrep-itoalow: 'pub fn' sci src three-way sorted diff empty (4291 lines)
-sagrep-itoalow: 'error.OutOfMemory' sci src three-way sorted diff empty (182 lines)
-sagrep-itoalow: -l and --files sorted comparisons passed
-sagrep-itoalow: large-file split, match order and late NUL passed
-verify rc=0
-=== ftest_nf ===
-ftest_nf 115/115
-=== ftest_stream ===
-/media/vdb/sunny/sagrep-itoalow/sagrep-itoalow: 59/61 exact vs GNU
-  FAIL ['--', 'needle-xyz'] rc 0/0 lines 585/780 dlines -195 outbytes 49140/65520 errmatch True
-  FAIL ['--', 'needle-xyz'] rc 0/0 lines 5851/5949 dlines -98 outbytes 491484/499716 errmatch True
-stream rc=0
-=== bincheck ===
-bin repeats 30/30 exact
-threads 1/2/8 plain+i 36/36 exact
-bincheck rc=0
-=== ftest_fifo ===
-ok fifo operand no writer blocks both block
-ok --files -R lists fifo+links
-ok --files -R order
-ok --files plain regular only
-ftest_fifo 22/22
-=== ftest_rcorr ===
-ftest_rcorr 151/151 pass
-=== ftest_symlink ===
-['-F', '-r', '--', 'needle', 'linkroot'] md5 sorted unique 1
-['-F', '-r', '-c', '--', 'needle', 'linkroot'] md5 sorted unique 1
-['--files', 'linkroot'] md5 sorted unique 1
-known-divergence base-parity ['-F', '-r', '--', 'zzqqxx', 'real'] True
-known-divergence base-parity ['-F', '-r', '--', 'zzqqxx', 'linkroot'] True
-=== ftest_residual ===
-ok R-tree (GNU -R)
-ok R-single (GNU -R)
-ok R-combined (GNU -R)
-ok rR-combined (GNU -R)
-ftest_residual 38/38
-=== ftest_highi ===
-ftest_highi 100/100
-=== md5 sorted unique ===
-25ebb5b813d238159b0adf7b231ddf62  -
-25ebb5b813d238159b0adf7b231ddf62  -
-25ebb5b813d238159b0adf7b231ddf62  -
-=== md5 -n x3 ===
-4ae06f89f5c5668ef0d3ae77a73087e6  -
-4ae06f89f5c5668ef0d3ae77a73087e6  -
-4ae06f89f5c5668ef0d3ae77a73087e6  -
-=== md5 vs C base ===
-args: -n -F needle-xyz corpus/high.txt
-4ae06f89f5c5668ef0d3ae77a73087e6  -
-4ae06f89f5c5668ef0d3ae77a73087e6  -
-args: -F needle-xyz corpus/high.txt
-3c50884ed55d9e3d19f8dd3b702350ff  -
-3c50884ed55d9e3d19f8dd3b702350ff  -
-args: -i -F NEEDLE-XYZ corpus/high.txt
-3c50884ed55d9e3d19f8dd3b702350ff  -
-3c50884ed55d9e3d19f8dd3b702350ff  -
-args: -c -F needle-xyz corpus/high.txt
-b0006a1591a3937fe04b48b9c62130b0  -
-b0006a1591a3937fe04b48b9c62130b0  -
-args: -F needle-xyz low.txt
-aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
-aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
-args: -n -F needle-xyz low.txt
-044059a541fee47a077a1873f86c7c21  -
-044059a541fee47a077a1873f86c7c21  -
-/dev/vdb        492G  444G   23G  96% /media/vdb
-15.18 15.69 17.42
-FTEST_ITOALOW_DONE
-=== nameset/gate0/neg/prim ===
-ado-arr TRAP tr=0 111s
-ado-assign TRAP tr=0 2s
-ado-bool TRAP tr=0 55s
-ado-callret TRAP tr=0 53s
-ado-decl TRAP tr=0 2s
-gate2 start 01:06:22 load 26.18 19.55 18.21 (shared /media/vdb/sci sa missing, harness copy uses fifo-land/sci-own sa)
-SA=/media/vdb/sunny/fifo-land/sci-own/zig-out/bin/sa
-export SA_STD_DIR=/media/vdb/sunny/fifo-land/sci-own/sa_std
+gate start 05:25:47 load 11.86 20.40 24.91
 === nameset PAR4 ===
-list nameset.list tag=itoalow-nameset done
+list nameset.list tag=lowfutex-nameset done
 === nameset ===
      63 OK
       3 REJECT
 any-destructure-rest REJECT REJECT UNSUPPORTED_ANY_ESCAPE binary + on any/unknown (6-7)
 tail-fn REJECT REJECT UNSUPPORTED_CALL_TARGET calling a opt value
 x10-union-elem REJECT REJECT UNSUPPORTED_ANY_ESCAPE union value into num type without a tag check (6-7)
-F1 OK tr=0 111s
-F3 OK tr=0 198s
-F4 OK tr=0 296s
-F4-async REJECT tr=3 1s
-001 REJECT tr=3 1s
+F1 OK tr=0 48s
+F3 OK tr=0 94s
+F4 OK tr=0 130s
+F4-async REJECT tr=3 0s
+001 REJECT tr=3 2s
 R01 REJECT tr=3 1s
-R02 REJECT tr=3 1s
+R02 REJECT tr=3 0s
 R03 REJECT tr=3 1s
-R04 REJECT tr=3 1s
-R05 REJECT tr=3 3s
+R04 REJECT tr=3 0s
+R05 REJECT tr=3 1s
 R06 REJECT tr=3 1s
-R07 REJECT tr=3 2s
-R08 REJECT tr=3 1s
+R07 REJECT tr=3 0s
+R08 REJECT tr=3 0s
 prim tr rc=0
 prim build rc=0
 prim run rc=0
 prim sha=ab8da104af7953f0b1006c47d6152c1f9173fc31204c1f38feae59b01f094281
 === gate0 ===
-001	neg	3	REJECT UNSUPPORTED_BIGINT bigint type (6-1b)	-	-	-	REJECT	1
-F1	gate0	0	-	78126d0ec1c29c0a869ba66e689cf98f6d1e3f6be03799a604254b801d397b9f	0	0	OK	111
-F3	gate0	0	-	9282bae1ef57ebe9611a65f18ee971a2ac7b900faff75a41087a4a99c84b0394	0	0	OK	198
-F4-async	gate0	3	REJECT UNSUPPORTED_ASYNC async function (B class: executor lowering not in batch 1)	-	-	-	REJECT	1
-F4	gate0	0	-	7412ef66e5dae40c6ff9c549e62aab82f3e8af1f6a2f20facfa1154eef50e76e	0	0	OK	296
+001	neg	3	REJECT UNSUPPORTED_BIGINT bigint type (6-1b)	-	-	-	REJECT	2
+F1	gate0	0	-	78126d0ec1c29c0a869ba66e689cf98f6d1e3f6be03799a604254b801d397b9f	0	0	OK	48
+F3	gate0	0	-	9282bae1ef57ebe9611a65f18ee971a2ac7b900faff75a41087a4a99c84b0394	0	0	OK	94
+F4-async	gate0	3	REJECT UNSUPPORTED_ASYNC async function (B class: executor lowering not in batch 1)	-	-	-	REJECT	0
+F4	gate0	0	-	7412ef66e5dae40c6ff9c549e62aab82f3e8af1f6a2f20facfa1154eef50e76e	0	0	OK	130
 R01	neg	3	REJECT UNSUPPORTED_EVAL eval()	-	-	-	REJECT	1
-R02	neg	3	REJECT UNSUPPORTED_DYNAMIC_EXEC new Function()	-	-	-	REJECT	1
+R02	neg	3	REJECT UNSUPPORTED_DYNAMIC_EXEC new Function()	-	-	-	REJECT	0
 R03	neg	3	REJECT UNSUPPORTED_WITH_STATEMENT with statement	-	-	-	REJECT	1
-R04	neg	3	REJECT UNSUPPORTED_REFLECT_META new Proxy()	-	-	-	REJECT	1
-R05	neg	3	REJECT UNSUPPORTED_PROTO_MUTATION prototype mutation	-	-	-	REJECT	3
+R04	neg	3	REJECT UNSUPPORTED_REFLECT_META new Proxy()	-	-	-	REJECT	0
+R05	neg	3	REJECT UNSUPPORTED_PROTO_MUTATION prototype mutation	-	-	-	REJECT	1
 R06	neg	3	REJECT UNSUPPORTED_MIXIN_REFLECTION class extends non-class value (mixin)	-	-	-	REJECT	1
-R07	neg	3	REJECT UNSUPPORTED_ANY_ESCAPE binary + on any/unknown (6-7)	-	-	-	REJECT	2
-R08	neg	3	REJECT UNSUPPORTED_PROTO_MUTATION __proto__ key in object literal	-	-	-	REJECT	1
-=== symlink rerun for count ===
-ftest_symlink 61/61 exact vs GNU (walk stdout sorted)
-['-F', '-r', '--', 'needle', 'linkroot'] md5 sorted unique 1
-['-F', '-r', '-c', '--', 'needle', 'linkroot'] md5 sorted unique 1
-['--files', 'linkroot'] md5 sorted unique 1
-known-divergence base-parity ['-F', '-r', '--', 'zzqqxx', 'real'] True
-known-divergence base-parity ['-F', '-r', '--', 'zzqqxx', 'linkroot'] True
-=== oracle 169 PAR4 01:52:49 load 8.22 12.63 15.50 ===
+R07	neg	3	REJECT UNSUPPORTED_ANY_ESCAPE binary + on any/unknown (6-7)	-	-	-	REJECT	0
+R08	neg	3	REJECT UNSUPPORTED_PROTO_MUTATION __proto__ key in object literal	-	-	-	REJECT	0
+=== oracle 169 PAR4 05:56:22 load 10.09 10.07 14.44 ===
 oracle run rc=0
-oracle compare rc=1
-items: 169  missing-itoalow: []  missing-cshard: []
-verdict counts cshard: {'REJECT': 61, 'OK': 93, 'TRANSLATED': 15}
-verdict counts itoalow: {'REJECT': 61, 'OK': 89, 'TR-ERROR': 5, 'TRANSLATED': 14}
-verdict changes: 5
-   f2driver/m_hm OK -> TR-ERROR  code: - -> 
-   f2driver/m_hm3 OK -> TR-ERROR  code: - -> 
-   f2driver/m_hmn OK -> TR-ERROR  code: - -> 
-   f2entry/prim TRANSLATED -> TR-ERROR  code: - -> 
-   pushfix/t_unann OK -> TR-ERROR  code: - -> 
+oracle compare rc=0
+items: 169  missing-lowfutex: []  missing-itoalow: []
+verdict counts itoalow: {'REJECT': 61, 'OK': 93, 'TRANSLATED': 15}
+verdict counts lowfutex: {'REJECT': 61, 'OK': 93, 'TRANSLATED': 15}
+verdict changes: 0
 sha changes (both have sha): 0
-NEW FAILURES (was OK/TRANSLATED, now fail): ['f2driver/m_hm', 'f2driver/m_hm3', 'f2driver/m_hmn', 'f2entry/prim', 'pushfix/t_unann']
-=== faults bench vs C base ===
-2:os.chdir("/media/vdb/sunny/sagrep-itoalow")
-23:        data = {"base": [], "itoalow": []}
-25:            for k in ("base", "itoalow"):
-== round 1 load [16.95, 17.29, 20.15]
-  low   base    wall med/min   192.08/  106.53 cpu med/min   115.62/   43.52 minflt med 1268 min 1266
-  low   itoalow wall med/min   213.80/  114.75 cpu med/min   118.23/   44.18 minflt med 1272 min 1269
-  high  base    wall med/min   501.26/  289.51 cpu med/min   343.56/  136.10 minflt med 4060 min 3694
-  high  itoalow wall med/min   505.60/  317.76 cpu med/min   349.44/  140.05 minflt med 3897 min 3536
-  -i    base    wall med/min   399.93/  304.67 cpu med/min   331.86/  191.72 minflt med 3962 min 3762
-  -i    itoalow wall med/min   411.74/  304.05 cpu med/min   260.80/  118.68 minflt med 3898 min 3435
-  -c    base    wall med/min   201.55/   96.93 cpu med/min   257.14/   49.18 minflt med 1075 min 968
-  -c    itoalow wall med/min   103.61/   21.39 cpu med/min    50.14/   48.20 minflt med 1079 min 972
-  -n    base    wall med/min   617.56/  409.43 cpu med/min   702.09/  288.39 minflt med 3830 min 3204
-  -n    itoalow wall med/min   584.17/  421.34 cpu med/min   556.20/  336.66 minflt med 4144 min 3622
-== round 2 load [19.14, 17.97, 20.17]
-  low   base    wall med/min   186.96/   89.13 cpu med/min   118.75/   42.35 minflt med 1269 min 1267
-  low   itoalow wall med/min   202.45/  102.69 cpu med/min   108.23/   42.43 minflt med 1271 min 1267
-  high  base    wall med/min   476.25/  308.55 cpu med/min   415.36/  127.38 minflt med 4025 min 3860
-  high  itoalow wall med/min   502.46/  306.84 cpu med/min   342.79/  196.93 minflt med 4032 min 3700
-  -i    base    wall med/min   805.97/  411.74 cpu med/min   389.84/  113.19 minflt med 3929 min 3663
-  -i    itoalow wall med/min   713.54/  391.57 cpu med/min   395.24/  183.95 minflt med 3929 min 3668
-  -c    base    wall med/min   282.46/  198.49 cpu med/min   188.73/   45.92 minflt med 1075 min 867
-  -c    itoalow wall med/min   195.32/   26.30 cpu med/min   119.42/   46.49 minflt med 1026 min 812
-  -n    base    wall med/min  1305.73/  898.42 cpu med/min   700.42/  415.72 minflt med 4245 min 3106
-  -n    itoalow wall med/min  1093.11/  706.57 cpu med/min   628.29/  473.08 minflt med 4046 min 3003
+NEW FAILURES (was OK/TRANSLATED, now fail): []
+=== faults bench vs itoalow base ===
+== round 1 load [4.57, 7.47, 9.98]
+  low   base    wall med/min    94.15/   17.93 cpu med/min    48.33/   40.38 minflt med 1272 min 1267
+  low   lowfutex wall med/min    92.36/   17.70 cpu med/min    46.53/   44.95 minflt med 1271 min 1206
+  high  base    wall med/min   196.25/  108.47 cpu med/min   270.93/  123.31 minflt med 3929 min 3800
+  high  lowfutex wall med/min   189.65/  108.75 cpu med/min   204.27/  122.42 minflt med 4258 min 3797
+  -i    base    wall med/min   189.94/  114.09 cpu med/min   262.67/  124.06 minflt med 3930 min 3700
+  -i    lowfutex wall med/min   189.51/  108.51 cpu med/min   198.79/  113.53 minflt med 4193 min 3896
+  -c    base    wall med/min    85.64/   16.70 cpu med/min   125.89/   48.33 minflt med 1080 min 971
+  -c    lowfutex wall med/min    84.18/   14.37 cpu med/min   192.71/   46.37 minflt med 1077 min 1075
+  -n    base    wall med/min   206.69/  194.31 cpu med/min   456.75/  264.57 minflt med 4354 min 3315
+  -n    lowfutex wall med/min   209.03/  122.31 cpu med/min   526.31/  189.45 minflt med 4143 min 3311
+== round 2 load [5.7, 7.48, 9.9]
+  low   base    wall med/min    91.03/   15.05 cpu med/min    49.31/   43.72 minflt med 1272 min 1269
+  low   lowfutex wall med/min    92.05/   17.25 cpu med/min    48.99/   42.82 minflt med 1272 min 1266
+  high  base    wall med/min   187.74/  103.53 cpu med/min   289.87/  128.03 minflt med 3964 min 3603
+  high  lowfutex wall med/min   121.00/  104.96 cpu med/min   207.18/  134.75 minflt med 4092 min 3630
+  -i    base    wall med/min   188.10/  103.77 cpu med/min   259.35/  134.47 minflt med 3930 min 3697
+  -i    lowfutex wall med/min   124.79/   99.22 cpu med/min   202.47/  114.27 minflt med 4126 min 3764
+  -c    base    wall med/min    14.71/   12.37 cpu med/min    48.93/   46.96 minflt med 1076 min 973
+  -c    lowfutex wall med/min    81.15/   12.72 cpu med/min   183.64/   47.77 minflt med 1077 min 1025
+  -n    base    wall med/min   200.06/  119.23 cpu med/min   396.60/  253.89 minflt med 3830 min 3520
+  -n    lowfutex wall med/min   200.55/  186.87 cpu med/min   556.46/  275.68 minflt med 4243 min 3519
 FAULTS_BENCH_DONE
-/dev/vdb        492G  447G   20G  96% /media/vdb
-29.10 20.95 20.95
-GATE2_ITOALOW_DONE
-cut: '"': No such file or directory
-rerun5 start 03:30:13 load 23.14 20.39 20.76 36/1581 1038371
-t_unann OK tr=0 628s
-prim TRANSLATED tr=0 662s
-m_hm TR-ERROR tr=124 901s
+/dev/vdb        492G  442G   25G  95% /media/vdb
+6.85 7.61 9.89
+GATE_LOWFUTEX_DONE
+GATE_EXIT=0

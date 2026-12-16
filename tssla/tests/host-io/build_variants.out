@@ -1,0 +1,34 @@
+== build v2 load 14.62 13.92 15.94
+patched v2 ok
+fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
+-rwxr-xr-x 1 root root 727728 Dec 17 05:05 sagrep-v2
+== build v3 load 34.03 36.42 30.24
+patched v3 ok
+fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
+-rwxr-xr-x 1 root root 728480 Dec 17 05:09 sagrep-v3
+== md5 spot vs base
+args: -n -F needle-xyz corpus/high.txt
+4ae06f89f5c5668ef0d3ae77a73087e6  -
+4ae06f89f5c5668ef0d3ae77a73087e6  -
+4ae06f89f5c5668ef0d3ae77a73087e6  -
+args: -F needle-xyz corpus/high.txt
+3c50884ed55d9e3d19f8dd3b702350ff  -
+3c50884ed55d9e3d19f8dd3b702350ff  -
+3c50884ed55d9e3d19f8dd3b702350ff  -
+args: -F needle-xyz low.txt
+aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
+aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
+aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
+args: -c -F needle-xyz corpus/high.txt
+b0006a1591a3937fe04b48b9c62130b0  -
+b0006a1591a3937fe04b48b9c62130b0  -
+b0006a1591a3937fe04b48b9c62130b0  -
+args: -i -F NEEDLE-XYZ corpus/high.txt
+3c50884ed55d9e3d19f8dd3b702350ff  -
+3c50884ed55d9e3d19f8dd3b702350ff  -
+3c50884ed55d9e3d19f8dd3b702350ff  -
+args: -n -F needle-xyz low.txt
+044059a541fee47a077a1873f86c7c21  -
+044059a541fee47a077a1873f86c7c21  -
+044059a541fee47a077a1873f86c7c21  -
+BUILD_VARIANTS_DONE

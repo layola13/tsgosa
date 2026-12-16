@@ -1,26 +1,13 @@
-== round 1 load [14.1, 12.83, 12.37]
-  low base         wall med/min   110.38/   99.97 cpu med/min    47.64/   42.24 minflt med 1269 min 1266
-  low bgrep        wall med/min   105.62/   87.62 cpu med/min   101.52/   37.55 minflt med 295 min 293
-  low base -c      wall med/min    87.99/   13.29 cpu med/min   111.87/   34.11 minflt med 1076 min 1024
-  low base miss    wall med/min   108.53/  101.16 cpu med/min   114.94/   44.51 minflt med 1266 min 1262
-  low base t1      wall med/min   190.13/  101.90 cpu med/min    42.48/   32.53 minflt med 295 min 294
-  low base t4      wall med/min   105.62/   14.28 cpu med/min   109.47/   35.08 minflt med 713 min 711
-  -n base          wall med/min   402.43/  305.28 cpu med/min   630.47/  297.57 minflt med 3832 min 3206
-  -n bgrep         wall med/min   389.93/  300.60 cpu med/min   316.39/  277.94 minflt med 322 min 319
-  plain base       wall med/min   278.43/  193.28 cpu med/min   347.53/  201.55 minflt med 3960 min 3697
-  -c base          wall med/min    92.40/   14.19 cpu med/min   190.05/   49.42 minflt med 1076 min 968
-  -n base t1       wall med/min   609.36/  580.84 cpu med/min   584.13/  506.05 minflt med 1660 min 1658
-== round 2 load [13.69, 12.91, 12.42]
-  low base         wall med/min    99.75/   23.09 cpu med/min    61.09/   41.24 minflt med 1269 min 1262
-  low bgrep        wall med/min    99.70/   15.96 cpu med/min   101.45/   35.99 minflt med 549 min 293
-  low base -c      wall med/min    15.33/    9.14 cpu med/min    46.63/   32.93 minflt med 1075 min 968
-  low base miss    wall med/min    99.41/   20.75 cpu med/min    51.82/   44.12 minflt med 1267 min 1261
-  low base t1      wall med/min   186.78/  104.28 cpu med/min   106.50/   34.22 minflt med 296 min 293
-  low base t4      wall med/min    92.40/   18.01 cpu med/min   105.66/   40.30 minflt med 712 min 709
-  -n base          wall med/min   377.34/  289.08 cpu med/min   592.66/  364.17 minflt med 4141 min 3413
-  -n bgrep         wall med/min   314.72/  210.33 cpu med/min   377.21/  233.67 minflt med 1093 min 319
-  plain base       wall med/min   208.79/  113.94 cpu med/min   277.65/  134.35 minflt med 3930 min 3665
-  -c base          wall med/min    92.91/   16.49 cpu med/min   254.10/   51.22 minflt med 1078 min 1021
-  -n base t1       wall med/min   606.38/  582.08 cpu med/min   589.02/  522.40 minflt med 1660 min 1658
+== round 1 load [17.14, 15.65, 18.1]
+  low base         wall med/min   411.54/  101.91 cpu med/q1/min   120.81/  113.90/   44.42 minflt med 1272
+  low bgrep        wall med/min   197.46/  104.12 cpu med/q1/min   101.23/   98.15/   29.18 minflt med 294
+  low base t1      wall med/min   273.74/  113.18 cpu med/q1/min   104.80/   95.91/   34.22 minflt med 299
+  low base t4      wall med/min   293.48/  124.65 cpu med/q1/min   113.10/  108.62/   35.97 minflt med 715
+  low base miss    wall med/min   290.87/  115.05 cpu med/q1/min   122.63/   46.89/   43.49 minflt med 1270
+== round 2 load [18.99, 16.25, 18.23]
+  low base         wall med/min   314.02/  184.72 cpu med/q1/min   114.31/   47.25/   41.74 minflt med 1272
+  low bgrep        wall med/min   213.55/   90.46 cpu med/q1/min   101.26/   31.01/   29.45 minflt med 294
+  low base t1      wall med/min   273.78/  109.79 cpu med/q1/min   104.33/   37.75/   33.78 minflt med 299
+  low base t4      wall med/min   220.52/  103.19 cpu med/q1/min   109.56/   39.30/   36.01 minflt med 715
+  low base miss    wall med/min   391.68/  108.17 cpu med/q1/min   127.39/   46.24/   42.66 minflt med 1269
 PRICE_BENCH_DONE
-ALL_DONE

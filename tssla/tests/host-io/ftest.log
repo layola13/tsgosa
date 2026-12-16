@@ -1,26 +1,25 @@
 patched ok
-=== build ===
-patch_cshard v4 ok, 1111209 bytes
+=== build v2 ===
+patched v2 ok
 fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
 build rc=0
--rwxr-xr-x 1 root root 724080 Dec 16 19:46 sagrep-cshard
-	linux-vdso.so.1 (0x000075ffd8401000)
-	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000075ffd8000000)
-	/lib64/ld-linux-x86-64.so.2 (0x000075ffd8403000)
+-rwxr-xr-x 1 root root 727728 Dec 17 05:21 sagrep-lowfutex
+	linux-vdso.so.1 (0x00007c0aac38e000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007c0aac000000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007c0aac390000)
 === verify check ===
-sagrep-cshard: 21 small grep comparisons and 5 specification cases passed
-sagrep-cshard: 7 byte-for-byte three-way small comparisons passed
-sagrep-cshard: 'allocator' sci src three-way sorted diff empty (10833 lines)
-sagrep-cshard: 'pub fn' sci src three-way sorted diff empty (4291 lines)
-sagrep-cshard: 'error.OutOfMemory' sci src three-way sorted diff empty (182 lines)
-sagrep-cshard: -l and --files sorted comparisons passed
-sagrep-cshard: large-file split, match order and late NUL passed
+sagrep-lowfutex: 21 small grep comparisons and 5 specification cases passed
+sagrep-lowfutex: 7 byte-for-byte three-way small comparisons passed
+sagrep-lowfutex: 'allocator' sci src three-way sorted diff empty (10833 lines)
+sagrep-lowfutex: 'pub fn' sci src three-way sorted diff empty (4291 lines)
+sagrep-lowfutex: 'error.OutOfMemory' sci src three-way sorted diff empty (182 lines)
+sagrep-lowfutex: -l and --files sorted comparisons passed
+sagrep-lowfutex: large-file split, match order and late NUL passed
 verify rc=0
 === ftest_nf ===
 ftest_nf 115/115
 === ftest_stream ===
-/media/vdb/sunny/sagrep-cshard/sagrep-cshard: 59/61 exact vs GNU
-  FAIL ['--', 'needle-xyz'] rc 0/0 lines 585/878 dlines -293 outbytes 49140/73752 errmatch True
+/media/vdb/sunny/sagrep-lowfutex/sagrep-lowfutex: 60/61 exact vs GNU
   FAIL ['--', 'needle-xyz'] rc 0/0 lines 5851/5949 dlines -98 outbytes 491484/499716 errmatch True
 stream rc=0
 === bincheck ===
@@ -36,11 +35,11 @@ ftest_fifo 22/22
 === ftest_rcorr ===
 ftest_rcorr 151/151 pass
 === ftest_symlink ===
-  File "/usr/lib/python3.12/subprocess.py", line 1026, in __init__
-    self._execute_child(args, executable, preexec_fn, close_fds,
-  File "/usr/lib/python3.12/subprocess.py", line 1955, in _execute_child
-    raise child_exception_type(errno_num, err_msg, err_filename)
-FileNotFoundError: [Errno 2] No such file or directory: '/media/vdb/sunny/sagrep-cshard/sagrep-base'
+['-F', '-r', '--', 'needle', 'linkroot'] md5 sorted unique 1
+['-F', '-r', '-c', '--', 'needle', 'linkroot'] md5 sorted unique 1
+['--files', 'linkroot'] md5 sorted unique 1
+known-divergence base-parity ['-F', '-r', '--', 'zzqqxx', 'real'] True
+known-divergence base-parity ['-F', '-r', '--', 'zzqqxx', 'linkroot'] True
 === ftest_residual ===
 ok R-tree (GNU -R)
 ok R-single (GNU -R)
@@ -57,7 +56,10 @@ ftest_highi 100/100
 4ae06f89f5c5668ef0d3ae77a73087e6  -
 4ae06f89f5c5668ef0d3ae77a73087e6  -
 4ae06f89f5c5668ef0d3ae77a73087e6  -
-=== md5 plain/-i/-c/low vs s256 base ===
+=== md5 vs itoalow base ===
+args: -n -F needle-xyz corpus/high.txt
+4ae06f89f5c5668ef0d3ae77a73087e6  -
+4ae06f89f5c5668ef0d3ae77a73087e6  -
 args: -F needle-xyz corpus/high.txt
 3c50884ed55d9e3d19f8dd3b702350ff  -
 3c50884ed55d9e3d19f8dd3b702350ff  -
@@ -70,9 +72,10 @@ b0006a1591a3937fe04b48b9c62130b0  -
 args: -F needle-xyz low.txt
 aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
 aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
-/dev/vdb        492G  450G   17G  97% /media/vdb
-21.36 12.40 9.30
-FTEST_CSHARD_DONE
-
-=== symlink rerun (sagrep-base restored) ===
-ftest_symlink 61/61 exact vs GNU (walk stdout sorted)
+args: -n -F needle-xyz low.txt
+044059a541fee47a077a1873f86c7c21  -
+044059a541fee47a077a1873f86c7c21  -
+/dev/vdb        492G  446G   21G  96% /media/vdb
+17.22 24.98 26.85
+FTEST_LOWFUTEX_DONE
+FTEST_EXIT=0

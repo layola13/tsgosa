@@ -1,5 +1,5 @@
 import os, resource, statistics, subprocess, time
-os.chdir("/media/vdb/sunny/sagrep-itoalow")
+os.chdir("/media/vdb/sunny/sagrep-lowfutex")
 P = "needle-xyz"
 def run(cmd):
     e = dict(os.environ, LC_ALL="C")
@@ -20,9 +20,9 @@ cells = {
 for rnd in range(2):
     print(f"== round {rnd+1} load {[round(x,2) for x in os.getloadavg()]}", flush=True)
     for label, args in cells.items():
-        data = {"base": [], "itoalow": []}
+        data = {"base": [], "lowfutex": []}
         for i in range(18):
-            for k in ("base", "itoalow"):
+            for k in ("base", "lowfutex"):
                 v = run([f"./sagrep-{k}"] + args)
                 if i >= 3: data[k].append(v)
         for k, vs in data.items():
