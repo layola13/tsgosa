@@ -1,23 +1,27 @@
-== round 1 load [15.04, 12.46, 9.54]
-  low   s256    wall med/min   189.77/  104.12 cpu med/min   121.17/   52.49 minflt med 1452 min 1315
-  low   cshard  wall med/min   177.83/  103.52 cpu med/min   125.35/   44.67 minflt med 1268 min 1266
-  high  s256    wall med/min   390.85/  298.45 cpu med/min   351.69/  150.10 minflt med 7152 min 6053
-  high  cshard  wall med/min   307.57/  205.99 cpu med/min   269.52/  127.89 minflt med 3861 min 3631
-  -i    s256    wall med/min   311.88/  205.47 cpu med/min   276.67/  139.35 minflt med 6751 min 5689
-  -i    cshard  wall med/min   275.21/  196.56 cpu med/min   263.97/  113.93 minflt med 3927 min 3565
-  -c    s256    wall med/min    98.73/   16.08 cpu med/min   127.21/   48.92 minflt med 1211 min 1107
-  -c    cshard  wall med/min    98.02/   21.87 cpu med/min   192.99/   48.59 minflt med 1076 min 916
-  -n    s256    wall med/min   408.37/  285.16 cpu med/min   623.49/  278.87 minflt med 4040 min 3617
-  -n    cshard  wall med/min   474.94/  311.74 cpu med/min   501.13/  353.67 minflt med 3934 min 3413
-== round 2 load [8.07, 10.99, 9.2]
-  low   s256    wall med/min   198.22/  110.22 cpu med/min    68.79/   50.45 minflt med 1451 min 1253
-  low   cshard  wall med/min   127.46/  102.04 cpu med/min    57.69/   44.09 minflt med 1269 min 1265
-  high  s256    wall med/min   478.17/  284.61 cpu med/min   461.80/  218.47 minflt med 6626 min 5958
-  high  cshard  wall med/min   394.66/  224.56 cpu med/min   411.07/  130.80 minflt med 4058 min 3731
-  -i    s256    wall med/min   395.09/  204.09 cpu med/min   342.09/  122.45 minflt med 6473 min 5493
-  -i    cshard  wall med/min   306.46/  207.04 cpu med/min   331.33/  117.16 minflt med 4027 min 3764
-  -c    s256    wall med/min   109.55/   28.01 cpu med/min   189.54/   52.96 minflt med 1160 min 1006
-  -c    cshard  wall med/min    98.31/   18.33 cpu med/min   187.87/   48.10 minflt med 1075 min 1021
-  -n    s256    wall med/min   480.44/  306.75 cpu med/min   574.78/  412.79 minflt med 4039 min 3414
-  -n    cshard  wall med/min   497.42/  382.23 cpu med/min   639.15/  275.59 minflt med 3831 min 3310
+=== faults bench vs C base ===
+2:os.chdir("/media/vdb/sunny/sagrep-itoalow")
+23:        data = {"base": [], "itoalow": []}
+25:            for k in ("base", "itoalow"):
+== round 1 load [16.95, 17.29, 20.15]
+  low   base    wall med/min   192.08/  106.53 cpu med/min   115.62/   43.52 minflt med 1268 min 1266
+  low   itoalow wall med/min   213.80/  114.75 cpu med/min   118.23/   44.18 minflt med 1272 min 1269
+  high  base    wall med/min   501.26/  289.51 cpu med/min   343.56/  136.10 minflt med 4060 min 3694
+  high  itoalow wall med/min   505.60/  317.76 cpu med/min   349.44/  140.05 minflt med 3897 min 3536
+  -i    base    wall med/min   399.93/  304.67 cpu med/min   331.86/  191.72 minflt med 3962 min 3762
+  -i    itoalow wall med/min   411.74/  304.05 cpu med/min   260.80/  118.68 minflt med 3898 min 3435
+  -c    base    wall med/min   201.55/   96.93 cpu med/min   257.14/   49.18 minflt med 1075 min 968
+  -c    itoalow wall med/min   103.61/   21.39 cpu med/min    50.14/   48.20 minflt med 1079 min 972
+  -n    base    wall med/min   617.56/  409.43 cpu med/min   702.09/  288.39 minflt med 3830 min 3204
+  -n    itoalow wall med/min   584.17/  421.34 cpu med/min   556.20/  336.66 minflt med 4144 min 3622
+== round 2 load [19.14, 17.97, 20.17]
+  low   base    wall med/min   186.96/   89.13 cpu med/min   118.75/   42.35 minflt med 1269 min 1267
+  low   itoalow wall med/min   202.45/  102.69 cpu med/min   108.23/   42.43 minflt med 1271 min 1267
+  high  base    wall med/min   476.25/  308.55 cpu med/min   415.36/  127.38 minflt med 4025 min 3860
+  high  itoalow wall med/min   502.46/  306.84 cpu med/min   342.79/  196.93 minflt med 4032 min 3700
+  -i    base    wall med/min   805.97/  411.74 cpu med/min   389.84/  113.19 minflt med 3929 min 3663
+  -i    itoalow wall med/min   713.54/  391.57 cpu med/min   395.24/  183.95 minflt med 3929 min 3668
+  -c    base    wall med/min   282.46/  198.49 cpu med/min   188.73/   45.92 minflt med 1075 min 867
+  -c    itoalow wall med/min   195.32/   26.30 cpu med/min   119.42/   46.49 minflt med 1026 min 812
+  -n    base    wall med/min  1305.73/  898.42 cpu med/min   700.42/  415.72 minflt med 4245 min 3106
+  -n    itoalow wall med/min  1093.11/  706.57 cpu med/min   628.29/  473.08 minflt med 4046 min 3003
 FAULTS_BENCH_DONE

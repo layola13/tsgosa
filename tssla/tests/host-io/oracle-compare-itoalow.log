@@ -1,0 +1,11 @@
+items: 169  missing-itoalow: []  missing-cshard: []
+verdict counts cshard: {'REJECT': 61, 'OK': 93, 'TRANSLATED': 15}
+verdict counts itoalow: {'REJECT': 61, 'OK': 89, 'TR-ERROR': 5, 'TRANSLATED': 14}
+verdict changes: 5
+   f2driver/m_hm OK -> TR-ERROR  code: - -> 
+   f2driver/m_hm3 OK -> TR-ERROR  code: - -> 
+   f2driver/m_hmn OK -> TR-ERROR  code: - -> 
+   f2entry/prim TRANSLATED -> TR-ERROR  code: - -> 
+   pushfix/t_unann OK -> TR-ERROR  code: - -> 
+sha changes (both have sha): 0
+NEW FAILURES (was OK/TRANSLATED, now fail): ['f2driver/m_hm', 'f2driver/m_hm3', 'f2driver/m_hmn', 'f2entry/prim', 'pushfix/t_unann']

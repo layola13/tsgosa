@@ -1,7 +1,6 @@
 import os, resource, statistics, subprocess, time
-os.chdir("/media/vdb/sunny/sagrep-cshard")
+os.chdir("/media/vdb/sunny/sagrep-itoalow")
 P = "needle-xyz"
-
 def run(cmd):
     e = dict(os.environ, LC_ALL="C")
     r0 = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -11,25 +10,27 @@ def run(cmd):
     r1 = resource.getrusage(resource.RUSAGE_CHILDREN)
     cpu = ((r1.ru_utime - r0.ru_utime) + (r1.ru_stime - r0.ru_stime)) * 1e3
     return wall, cpu, r1.ru_minflt - r0.ru_minflt
-
-def ab(label, cases, reps=31):
-    data = {k: [] for k in cases}
-    for i in range(reps + 3):
-        for k, cmd in cases.items():
-            v = run(cmd)
-            if i >= 3:
-                data[k].append(v)
-    print(label, "load", [round(x, 2) for x in os.getloadavg()], flush=True)
+cells = {}
+for k in ("base", "v1", "v2", "v3", "v4"):
+    cells[f"-n {k}"] = [f"./sagrep-{k}", "-n", "-F", "--", P, "corpus/high.txt"]
+cells["-n bgrep"] = ["./bgrep", "-n", "-F", "--", P, "corpus/high.txt"]
+for k in ("base", "v2", "v3", "v4"):
+    cells[f"low {k}"] = [f"./sagrep-{k}", "-F", "--", P, "low.txt"]
+cells["low bgrep"] = ["./bgrep", "-F", "--", P, "low.txt"]
+for k in ("base", "v4"):
+    cells[f"plain {k}"] = [f"./sagrep-{k}", "-F", "--", P, "corpus/high.txt"]
+    cells[f"-i {k}"] = [f"./sagrep-{k}", "-i", "-F", "--", "NEEDLE-XYZ", "corpus/high.txt"]
+for rnd in range(2):
+    print(f"== round {rnd+1} load {[round(x,2) for x in os.getloadavg()]}", flush=True)
+    data = {k: [] for k in cells}
+    keys = list(cells)
+    for i in range(18):
+        order = keys[i % len(keys):] + keys[:i % len(keys)]
+        for k in order:
+            v = run(cells[k])
+            if i >= 3: data[k].append(v)
     for k, vs in data.items():
-        w = sorted(v[0] for v in vs); c = sorted(v[1] for v in vs)
-        flt = int(statistics.median([v[2] for v in vs]))
-        print(f"  {k:12s} wall med {w[len(w)//2]:8.2f} min {w[0]:8.2f} p25 {w[len(w)//4]:8.2f} "
-              f"cpu med {c[len(c)//2]:8.2f} min {c[0]:8.2f} minflt {flt}", flush=True)
-
-BINS = ["s256", "v1", "v2", "v3", "v4"]
-for r in range(2):
-    print(f"== round {r+1} load {[round(x,2) for x in os.getloadavg()]}", flush=True)
-    ab("low-hit", {n: [f"./sagrep-{n}", "-F", "--", P, "low.txt"] for n in BINS})
-    ab("high-hit", {n: [f"./sagrep-{n}", "-F", "--", P, "corpus/high.txt"] for n in BINS}, 15)
-    ab("low-c", {n: [f"./sagrep-{n}", "-F", "-c", "--", P, "low.txt"] for n in BINS})
-print("BENCH_VARIANTS_DONE")
+        med = [statistics.median([v[j] for v in vs]) for j in range(3)]
+        mn = [min(v[j] for v in vs) for j in range(3)]
+        print(f"  {k:12s} wall med/min {med[0]:8.2f}/{mn[0]:8.2f} cpu med/min {med[1]:8.2f}/{mn[1]:8.2f} minflt med {int(med[2])} min {int(mn[2])}", flush=True)
+print("VARIANTS_BENCH_DONE")
