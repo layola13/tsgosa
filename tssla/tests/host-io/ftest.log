@@ -1,26 +1,26 @@
 patched ok
 === build v1 ===
-v1 6e018b8b705cb1974f3ad4f0d22cfd91a4e52e9c24240b00b85143d04cd19ae4
+v1 799a9bb4f0890393146e807291fc18c69ca31d0c30e49567dec0e4b53c699a4a
 fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
 build rc=0
--rwxr-xr-x 1 root root 727792 Dec 17 09:26 sagrep-lowresid
-	linux-vdso.so.1 (0x0000795ca5048000)
-	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x0000795ca4e00000)
-	/lib64/ld-linux-x86-64.so.2 (0x0000795ca504a000)
+-rwxr-xr-x 1 root root 727792 Dec 17 10:32 sagrep-scirresid
+	linux-vdso.so.1 (0x000077ab51326000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000077ab51000000)
+	/lib64/ld-linux-x86-64.so.2 (0x000077ab51328000)
 === verify check ===
-sagrep-lowresid: 21 small grep comparisons and 5 specification cases passed
-sagrep-lowresid: 7 byte-for-byte three-way small comparisons passed
-sagrep-lowresid: 'allocator' sci src three-way sorted diff empty (10833 lines)
-sagrep-lowresid: 'pub fn' sci src three-way sorted diff empty (4291 lines)
-sagrep-lowresid: 'error.OutOfMemory' sci src three-way sorted diff empty (182 lines)
-sagrep-lowresid: -l and --files sorted comparisons passed
-sagrep-lowresid: large-file split, match order and late NUL passed
+sagrep-scirresid: 21 small grep comparisons and 5 specification cases passed
+sagrep-scirresid: 7 byte-for-byte three-way small comparisons passed
+sagrep-scirresid: 'allocator' sci src three-way sorted diff empty (10833 lines)
+sagrep-scirresid: 'pub fn' sci src three-way sorted diff empty (4291 lines)
+sagrep-scirresid: 'error.OutOfMemory' sci src three-way sorted diff empty (182 lines)
+sagrep-scirresid: -l and --files sorted comparisons passed
+sagrep-scirresid: large-file split, match order and late NUL passed
 verify rc=0
 === ftest_nf ===
 ftest_nf 115/115
 === ftest_stream ===
-/media/vdb/sunny/sagrep-lowresid/sagrep-lowresid: 59/61 exact vs GNU
-  FAIL ['--', 'needle-xyz'] rc 0/0 lines 585/878 dlines -293 outbytes 49140/73752 errmatch True
+/media/vdb/sunny/sagrep-scirresid/sagrep-scirresid: 59/61 exact vs GNU
+  FAIL ['--', 'needle-xyz'] rc 0/0 lines 585/853 dlines -268 outbytes 49140/71652 errmatch True
   FAIL ['--', 'needle-xyz'] rc 0/0 lines 5851/5949 dlines -98 outbytes 491484/499716 errmatch True
 stream rc=0
 === bincheck ===
@@ -57,7 +57,7 @@ ftest_highi 100/100
 4ae06f89f5c5668ef0d3ae77a73087e6  -
 4ae06f89f5c5668ef0d3ae77a73087e6  -
 4ae06f89f5c5668ef0d3ae77a73087e6  -
-=== md5 vs lowresid base ===
+=== md5 vs scirresid base ===
 args: -n -F needle-xyz corpus/high.txt
 4ae06f89f5c5668ef0d3ae77a73087e6  -
 4ae06f89f5c5668ef0d3ae77a73087e6  -
@@ -76,6 +76,6 @@ aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
 args: -n -F needle-xyz low.txt
 044059a541fee47a077a1873f86c7c21  -
 044059a541fee47a077a1873f86c7c21  -
-/dev/vdb        492G  438G   29G  94% /media/vdb
-5.00 5.37 6.00
-FTEST_LOWRESID_DONE
+/dev/vdb        492G  443G   25G  95% /media/vdb
+6.51 6.48 5.78
+FTEST_SCIRRESID_DONE

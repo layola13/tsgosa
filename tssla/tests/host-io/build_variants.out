@@ -1,32 +1,57 @@
-== build v1 load 4.77 5.83 6.31
-v1 6e018b8b705cb1974f3ad4f0d22cfd91a4e52e9c24240b00b85143d04cd19ae4
-fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727792 Dec 17 09:22 sagrep-v1
-== build v2 load 5.40 5.86 6.31
-v2 63ebbf1120bfb910dcc6cc7a05e15143d12f1013498138d15db9d88355506574
-fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727792 Dec 17 09:23 sagrep-v2
-== build v3 load 5.19 5.77 6.26
-v3 7259c4980a90c919b283de4d316e4cfde2a403182935d117c901544d195cfebc
-fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727792 Dec 17 09:23 sagrep-v3
+== build v1 load 8.22 6.67 5.48
+v1 799a9bb4f0890393146e807291fc18c69ca31d0c30e49567dec0e4b53c699a4a
+-rwxr-xr-x 1 root root 727792 Dec 17 10:27 sagrep-v1
+== build v2 load 7.53 6.67 5.52
+v2 78d4d6687c0bd8c7776b1a8a14c967899f4915dbb80ec7c8daf8333394e3008c
+-rwxr-xr-x 1 root root 727792 Dec 17 10:28 sagrep-v2
+== build v3 load 7.90 6.88 5.63
+Traceback (most recent call last):
+  File "/media/vdb/sunny/sagrep-scirresid/patch_scirresid.py", line 48, in <module>
+    out = blk_trim(src)
+          ^^^^^^^^^^^^^
+  File "/media/vdb/sunny/sagrep-scirresid/patch_scirresid.py", line 37, in blk_trim
+    assert (n1, n2, n3) == (8, 2, 2), (n1, n2, n3)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: (10, 2, 2)
+== build v3 load 6.32 6.59 5.58
+v3 9a8d7f28ee40ad592db1a839eeeff71c75595bc22e3243d8bc1b8e1aa1d58401
+-rwxr-xr-x 1 root root 727792 Dec 17 10:29 sagrep-v3
+== build v4 load 8.13 6.98 5.75
+v4 05deeb6d518ab7387259542f8c3128bf7b1ea5d0cd4f834581ab883a7f8260ab
+-rwxr-xr-x 1 root root 727792 Dec 17 10:30 sagrep-v4
 == md5 spot vs base
-args: -r -F needle-xyz /media/vdb/beacon-work/sci/src
+args: -F -r -- allocator /media/vdb/beacon-work/sci/src
+70dc51133df243ceab038236dbfa3cd6  -
+70dc51133df243ceab038236dbfa3cd6  -
+70dc51133df243ceab038236dbfa3cd6  -
+70dc51133df243ceab038236dbfa3cd6  -
+70dc51133df243ceab038236dbfa3cd6  -
+args: -F -r -- needle-xyz /media/vdb/beacon-work/sci/src
 d41d8cd98f00b204e9800998ecf8427e  -
 d41d8cd98f00b204e9800998ecf8427e  -
 d41d8cd98f00b204e9800998ecf8427e  -
 d41d8cd98f00b204e9800998ecf8427e  -
-args: -r -F pub\ fn /media/vdb/beacon-work/sci/src
-665e3183d8542f58c45c4b8a179d49ee  -
-665e3183d8542f58c45c4b8a179d49ee  -
-665e3183d8542f58c45c4b8a179d49ee  -
-665e3183d8542f58c45c4b8a179d49ee  -
-args: --files /media/vdb/beacon-work/sci/src
+d41d8cd98f00b204e9800998ecf8427e  -
+args: -F -l -r -- allocator /media/vdb/beacon-work/sci/src
+b77006684757f554f3d816fccc3a9157  -
+b77006684757f554f3d816fccc3a9157  -
+b77006684757f554f3d816fccc3a9157  -
+b77006684757f554f3d816fccc3a9157  -
+b77006684757f554f3d816fccc3a9157  -
+args: -F --files /media/vdb/beacon-work/sci/src
 61c01e296ec91fa09a7c8ab44728a38e  -
 61c01e296ec91fa09a7c8ab44728a38e  -
 61c01e296ec91fa09a7c8ab44728a38e  -
 61c01e296ec91fa09a7c8ab44728a38e  -
+61c01e296ec91fa09a7c8ab44728a38e  -
+args: -F -r -- allocator corpus/tree
+d41d8cd98f00b204e9800998ecf8427e  -
+d41d8cd98f00b204e9800998ecf8427e  -
+d41d8cd98f00b204e9800998ecf8427e  -
+d41d8cd98f00b204e9800998ecf8427e  -
+d41d8cd98f00b204e9800998ecf8427e  -
 args: -n -F needle-xyz corpus/high.txt
+e322d3b7abcb9ec0fdda979d5ba48e11  -
 e322d3b7abcb9ec0fdda979d5ba48e11  -
 e322d3b7abcb9ec0fdda979d5ba48e11  -
 e322d3b7abcb9ec0fdda979d5ba48e11  -
@@ -36,7 +61,9 @@ aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
 aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
 aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
 aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
+aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
 args: -c -F needle-xyz corpus/high.txt
+b0006a1591a3937fe04b48b9c62130b0  -
 b0006a1591a3937fe04b48b9c62130b0  -
 b0006a1591a3937fe04b48b9c62130b0  -
 b0006a1591a3937fe04b48b9c62130b0  -
@@ -46,14 +73,11 @@ b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
+b8c33f26e7c4c02cf68e98618bf82195  -
 args: -i -F NEEDLE-XYZ corpus/high.txt
 b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
-args: -F needle-zzz-absent low.txt
-d41d8cd98f00b204e9800998ecf8427e  -
-d41d8cd98f00b204e9800998ecf8427e  -
-d41d8cd98f00b204e9800998ecf8427e  -
-d41d8cd98f00b204e9800998ecf8427e  -
+b8c33f26e7c4c02cf68e98618bf82195  -
 BUILD_VARIANTS_DONE
