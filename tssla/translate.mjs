@@ -21705,7 +21705,7 @@ L_ENTRY:
     br hasmtx -> L_TH64K, L_TH4M
 L_TH64K:
     !hasmtx
-    big = ugt len, 65536
+    big = ugt len, 16384
     jmp L_THGO
 L_TH4M:
     !hasmtx
@@ -31160,7 +31160,7 @@ L_FIFOSTREAM:
     br islv9 -> L_FIFONOCOLON, L_FIFOCOLON
 L_FIFONOCOLON:
     !islv9
-    sub = call @__ts_host_grep_fd(fd, disp, newlen, pat, disp, newlen, 0, flags, state, readbuf, 262144)
+    sub = call @__ts_host_grep_fd(fd, disp, newlen, pat, disp, newlen, 0, flags, state, readbuf, 131072)
     jmp L_GREPDONE
 L_FIFOCOLON:
     !islv9
@@ -31170,13 +31170,13 @@ L_FIFOCOLON:
     !colonb9
     !colonp9
     preflen99 = add newlen, 1
-    sub = call @__ts_host_grep_fd(fd, disp, newlen, pat, disp, preflen99, 0, flags, state, readbuf, 262144)
+    sub = call @__ts_host_grep_fd(fd, disp, newlen, pat, disp, preflen99, 0, flags, state, readbuf, 131072)
     !preflen99
     jmp L_GREPDONE
 L_READFAST:
     !isfifo9
-    rn = call @read(fd, &readbuf, 262144)
-    rfull = eq rn, 262144
+    rn = call @read(fd, &readbuf, 131072)
+    rfull = eq rn, 131072
     br rfull -> L_RFULL, L_RFAST
 L_RFULL:
     !rfull
@@ -31189,7 +31189,7 @@ L_RFULL:
     br islv -> L_NOCOLON, L_COLON
 L_NOCOLON:
     !islv
-    sub = call @__ts_host_grep_fd(fd, disp, newlen, pat, disp, newlen, 0, flags, state, readbuf, 262144)
+    sub = call @__ts_host_grep_fd(fd, disp, newlen, pat, disp, newlen, 0, flags, state, readbuf, 131072)
     jmp L_GREPDONE
 L_COLON:
     !islv
@@ -31199,7 +31199,7 @@ L_COLON:
     !colonb
     !colonp
     preflen9 = add newlen, 1
-    sub = call @__ts_host_grep_fd(fd, disp, newlen, pat, disp, preflen9, 0, flags, state, readbuf, 262144)
+    sub = call @__ts_host_grep_fd(fd, disp, newlen, pat, disp, preflen9, 0, flags, state, readbuf, 131072)
     !preflen9
     jmp L_GREPDONE
 L_RFAST:
@@ -31670,7 +31670,7 @@ L_FIFOSTREAM:
     br islv9 -> L_FIFONOCOLON, L_FIFOCOLON
 L_FIFONOCOLON:
     !islv9
-    sub = call @__ts_host_grep_fd(fd, sbody, slen, pat, sbody, slen, 0, flags, state, readbuf, 262144)
+    sub = call @__ts_host_grep_fd(fd, sbody, slen, pat, sbody, slen, 0, flags, state, readbuf, 131072)
     jmp L_GREPDONE
 L_FIFOCOLON:
     !islv9
@@ -31680,13 +31680,13 @@ L_FIFOCOLON:
     !colonb9
     !colonp9
     preflen99 = add slen, 1
-    sub = call @__ts_host_grep_fd(fd, sbody, slen, pat, sbody, preflen99, 0, flags, state, readbuf, 262144)
+    sub = call @__ts_host_grep_fd(fd, sbody, slen, pat, sbody, preflen99, 0, flags, state, readbuf, 131072)
     !preflen99
     jmp L_GREPDONE
 L_READFAST:
     !isfifo9
-    rn = call @read(fd, &readbuf, 262144)
-    rfull = eq rn, 262144
+    rn = call @read(fd, &readbuf, 131072)
+    rfull = eq rn, 131072
     br rfull -> L_RFULL, L_RFAST
 L_RFULL:
     !rfull
@@ -31699,7 +31699,7 @@ L_RFULL:
     br islv -> L_NOCOLON, L_COLON
 L_NOCOLON:
     !islv
-    sub = call @__ts_host_grep_fd(fd, sbody, slen, pat, sbody, slen, 0, flags, state, readbuf, 262144)
+    sub = call @__ts_host_grep_fd(fd, sbody, slen, pat, sbody, slen, 0, flags, state, readbuf, 131072)
     jmp L_GREPDONE
 L_COLON:
     !islv
@@ -31709,7 +31709,7 @@ L_COLON:
     !colonb
     !colonp
     preflen9 = add slen, 1
-    sub = call @__ts_host_grep_fd(fd, sbody, slen, pat, sbody, preflen9, 0, flags, state, readbuf, 262144)
+    sub = call @__ts_host_grep_fd(fd, sbody, slen, pat, sbody, preflen9, 0, flags, state, readbuf, 131072)
     !preflen9
     jmp L_GREPDONE
 L_RFAST:
@@ -31881,6 +31881,7 @@ L_GREPDONE:
     !flags
     jmp L_ADD
 L_ADD:
+    call @__ts_host_out_maybe_flush(state)
     total = load total_slot+0 as i64
     subneg = slt sub, 0
     br subneg -> L_ADDERR, L_ADDPOS
