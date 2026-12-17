@@ -1,60 +1,60 @@
-== round 1 load [5.35, 5.39, 7.02]
-  sci-r-hit   base    wall med/min     9.57/    7.76 cpu med/q1/min    19.64/   18.17/   17.44 minflt med 849 min 800
-  sci-r-hit   bgrep   wall med/min    12.84/    9.97 cpu med/q1/min    20.40/   19.23/   18.69 minflt med 579 min 474
-  sci-r-miss  base    wall med/min     9.12/    6.87 cpu med/q1/min    17.98/   16.15/   13.56 minflt med 669 min 650
-  sci-r-miss  bgrep   wall med/min    11.00/    8.04 cpu med/q1/min    17.67/   15.99/   15.42 minflt med 514 min 467
-  sci-r-l     base    wall med/min     8.21/    5.80 cpu med/q1/min    14.51/   13.42/   12.24 minflt med 671 min 639
-  sci-r-l     bgrep   wall med/min    11.02/    7.42 cpu med/q1/min    15.97/   14.63/   12.81 minflt med 452 min 410
-  --files     base    wall med/min     2.96/    2.28 cpu med/q1/min     2.40/    2.20/    2.05 minflt med 149 min 148
-  --files     bgrep   wall med/min     4.24/    3.39 cpu med/q1/min     5.71/    5.27/    4.25 minflt med 304 min 267
-  low         base    wall med/min    18.99/   13.89 cpu med/q1/min    42.17/   39.12/   36.57 minflt med 992 min 987
-  low         bgrep   wall med/min    17.22/   13.20 cpu med/q1/min    38.04/   35.94/   32.20 minflt med 552 min 294
-  high        base    wall med/min    41.83/   35.87 cpu med/q1/min   116.97/  111.35/  107.43 minflt med 2268 min 2201
-  high        bgrep   wall med/min    55.34/   46.56 cpu med/q1/min   115.53/  108.38/   96.37 minflt med 1231 min 1119
-  empty       base    wall med/min     2.30/    1.67 cpu med/q1/min     1.88/    1.56/    1.43 minflt med 135 min 133
-  empty       bgrep   wall med/min     2.94/    2.43 cpu med/q1/min     2.36/    2.22/    1.97 minflt med 197 min 195
-== round 2 load [5.48, 5.41, 7.02]
-  sci-r-hit   base    wall med/min     7.96/    6.84 cpu med/q1/min    16.97/   15.98/   14.44 minflt med 853 min 792
-  sci-r-hit   bgrep   wall med/min    10.18/    8.65 cpu med/q1/min    16.99/   16.43/   14.84 minflt med 579 min 513
-  sci-r-miss  base    wall med/min     7.07/    6.20 cpu med/q1/min    14.18/   13.80/   12.31 minflt med 652 min 615
-  sci-r-miss  bgrep   wall med/min    11.17/    7.53 cpu med/q1/min    15.65/   14.56/   13.29 minflt med 499 min 425
-  sci-r-l     base    wall med/min     7.84/    5.79 cpu med/q1/min    13.09/   12.59/   11.82 minflt med 665 min 628
-  sci-r-l     bgrep   wall med/min     8.54/    6.05 cpu med/q1/min    14.28/   12.80/   12.02 minflt med 444 min 389
-  --files     base    wall med/min     2.43/    2.16 cpu med/q1/min     2.15/    1.98/    1.90 minflt med 149 min 148
-  --files     bgrep   wall med/min     4.48/    3.54 cpu med/q1/min     5.16/    5.02/    3.90 minflt med 296 min 266
-  low         base    wall med/min    18.05/   13.28 cpu med/q1/min    39.68/   38.75/   35.92 minflt med 991 min 990
-  low         bgrep   wall med/min    16.93/   14.20 cpu med/q1/min    36.63/   35.70/   33.00 minflt med 551 min 295
-  high        base    wall med/min    45.63/   39.73 cpu med/q1/min   119.77/  113.15/  104.93 minflt med 2270 min 2202
-  high        bgrep   wall med/min    67.81/   46.27 cpu med/q1/min   111.62/   98.18/   58.23 minflt med 1234 min 320
-  empty       base    wall med/min     1.78/    1.44 cpu med/q1/min     1.49/    1.40/    1.25 minflt med 134 min 133
-  empty       bgrep   wall med/min     2.11/    1.96 cpu med/q1/min     1.91/    1.82/    1.77 minflt med 197 min 193
+== round 1 load [2.64, 3.99, 5.05]
+  sci-r-hit   base    wall med/min     6.90/    5.97 cpu med/q1/min    15.95/   15.77/   15.10 minflt med 727 min 697
+  sci-r-hit   bgrep   wall med/min    11.37/    7.65 cpu med/q1/min    17.64/   16.31/   15.56 minflt med 611 min 557
+  sci-r-miss  base    wall med/min     7.37/    5.15 cpu med/q1/min    14.19/   13.67/   12.40 minflt med 657 min 619
+  sci-r-miss  bgrep   wall med/min     7.84/    5.49 cpu med/q1/min    15.11/   14.10/   12.91 minflt med 520 min 455
+  sci-r-l     base    wall med/min     5.68/    4.99 cpu med/q1/min    12.96/   12.25/   12.00 minflt med 673 min 637
+  sci-r-l     bgrep   wall med/min     7.01/    5.27 cpu med/q1/min    14.69/   14.47/   13.57 minflt med 470 min 434
+  --files     base    wall med/min     2.57/    2.17 cpu med/q1/min     2.24/    2.12/    1.90 minflt med 148 min 147
+  --files     bgrep   wall med/min     4.29/    3.07 cpu med/q1/min     6.07/    5.84/    5.28 minflt med 316 min 285
+  low         base    wall med/min    14.98/    8.87 cpu med/q1/min    34.89/   32.46/   30.60 minflt med 993 min 990
+  low         bgrep   wall med/min    11.92/   10.67 cpu med/q1/min    30.96/   28.92/   26.81 minflt med 549 min 546
+  high        base    wall med/min    37.58/   21.74 cpu med/q1/min    99.14/   97.35/   92.24 minflt med 2234 min 2168
+  high        bgrep   wall med/min    46.17/   39.52 cpu med/q1/min    91.58/   85.21/   47.54 minflt med 1201 min 320
+  empty       base    wall med/min     1.84/    1.51 cpu med/q1/min     1.55/    1.40/    1.26 minflt med 134 min 133
+  empty       bgrep   wall med/min     2.25/    1.84 cpu med/q1/min     1.92/    1.77/    1.63 minflt med 196 min 194
+== round 2 load [2.74, 3.99, 5.04]
+  sci-r-hit   base    wall med/min     5.94/    5.46 cpu med/q1/min    15.17/   14.57/   13.91 minflt med 732 min 693
+  sci-r-hit   bgrep   wall med/min     8.27/    5.94 cpu med/q1/min    15.78/   15.63/   15.11 minflt med 608 min 540
+  sci-r-miss  base    wall med/min     5.94/    5.08 cpu med/q1/min    13.81/   12.83/   12.58 minflt med 668 min 627
+  sci-r-miss  bgrep   wall med/min     7.21/    4.98 cpu med/q1/min    14.07/   13.54/   13.06 minflt med 517 min 487
+  sci-r-l     base    wall med/min     5.68/    5.11 cpu med/q1/min    13.08/   12.53/   12.16 minflt med 673 min 631
+  sci-r-l     bgrep   wall med/min     7.35/    4.98 cpu med/q1/min    13.48/   13.15/   12.20 minflt med 459 min 417
+  --files     base    wall med/min     2.66/    2.20 cpu med/q1/min     2.35/    2.18/    1.95 minflt med 148 min 147
+  --files     bgrep   wall med/min     4.42/    3.46 cpu med/q1/min     6.39/    5.95/    5.52 minflt med 320 min 304
+  low         base    wall med/min    13.49/    9.34 cpu med/q1/min    33.58/   32.24/   30.91 minflt med 992 min 988
+  low         bgrep   wall med/min    12.41/   10.00 cpu med/q1/min    29.72/   29.02/   27.13 minflt med 550 min 548
+  high        base    wall med/min    25.33/   19.79 cpu med/q1/min    98.39/   92.76/   88.86 minflt med 2234 min 2200
+  high        bgrep   wall med/min    36.09/   29.05 cpu med/q1/min    81.35/   79.63/   43.28 minflt med 1165 min 316
+  empty       base    wall med/min     1.70/    1.46 cpu med/q1/min     1.46/    1.32/    1.22 minflt med 135 min 133
+  empty       bgrep   wall med/min     2.07/    1.68 cpu med/q1/min     1.83/    1.66/    1.49 minflt med 197 min 194
 == nw scaling sci-r (SAGREP_THREADS, base only)
-  sci-r-hit   nw=1 wall med/min    14.32/   11.37 cpu med/min    11.96/   10.63 minflt med 217
-  sci-r-hit   nw=2 wall med/min    10.67/    7.76 cpu med/min    14.64/   11.92 minflt med 526
-  sci-r-hit   nw=3 wall med/min     8.17/    6.97 cpu med/min    16.11/   12.93 minflt med 583
-  sci-r-hit   nw=4 wall med/min     8.32/    6.47 cpu med/min    14.92/   14.02 minflt med 696
-  sci-r-hit   nw=5 wall med/min     9.36/    7.88 cpu med/min    16.67/   15.17 minflt med 870
-  sci-r-hit   nw=6 wall med/min     9.92/    7.60 cpu med/min    15.61/   14.43 minflt med 861
-  sci-r-hit   nw=8 wall med/min     8.01/    7.17 cpu med/min    17.06/   15.68 minflt med 871
-  sci-r-miss  nw=1 wall med/min    10.56/    9.33 cpu med/min     9.51/    8.95 minflt med 199
-  sci-r-miss  nw=2 wall med/min     7.69/    6.73 cpu med/min    11.03/   10.18 minflt med 323
-  sci-r-miss  nw=3 wall med/min     7.12/    6.02 cpu med/min    12.69/   11.51 minflt med 409
-  sci-r-miss  nw=4 wall med/min     7.27/    5.24 cpu med/min    13.31/   11.24 minflt med 498
-  sci-r-miss  nw=5 wall med/min     8.91/    6.09 cpu med/min    14.24/   13.01 minflt med 654
-  sci-r-miss  nw=6 wall med/min     7.04/    6.11 cpu med/min    14.36/   12.81 minflt med 647
-  sci-r-miss  nw=8 wall med/min     7.30/    5.92 cpu med/min    13.91/   12.59 minflt med 646
-  sci-r-l     nw=1 wall med/min    11.83/    9.32 cpu med/min    10.10/    8.47 minflt med 203
-  sci-r-l     nw=2 wall med/min    10.58/    8.64 cpu med/min    11.62/   10.13 minflt med 326
-  sci-r-l     nw=3 wall med/min     7.01/    5.50 cpu med/min    10.87/   10.18 minflt med 420
-  sci-r-l     nw=4 wall med/min     6.85/    5.62 cpu med/min    11.80/   10.36 minflt med 501
-  sci-r-l     nw=5 wall med/min     8.00/    6.60 cpu med/min    13.58/   11.94 minflt med 669
-  sci-r-l     nw=6 wall med/min     7.43/    5.66 cpu med/min    13.44/   11.98 minflt med 657
-  sci-r-l     nw=8 wall med/min     8.44/    6.03 cpu med/min    14.35/   13.13 minflt med 655
-  --files     nw=1 wall med/min     2.75/    2.35 cpu med/min     2.30/    2.02 minflt med 149
-  --files     nw=2 wall med/min     3.15/    2.83 cpu med/min     2.76/    2.50 minflt med 149
-  --files     nw=3 wall med/min     2.74/    2.36 cpu med/min     2.33/    2.07 minflt med 150
-  --files     nw=4 wall med/min     3.08/    2.51 cpu med/min     2.70/    2.25 minflt med 149
-  --files     nw=5 wall med/min     3.21/    2.75 cpu med/min     2.82/    2.47 minflt med 150
-  --files     nw=6 wall med/min     2.66/    2.34 cpu med/min     2.40/    2.11 minflt med 149
-  --files     nw=8 wall med/min     2.95/    2.59 cpu med/min     2.52/    2.20 minflt med 150
+  sci-r-hit   nw=1 wall med/min    11.53/   10.16 cpu med/min    11.22/    9.92 minflt med 201
+  sci-r-hit   nw=2 wall med/min     8.51/    7.55 cpu med/min    13.22/   11.99 minflt med 336
+  sci-r-hit   nw=3 wall med/min     6.88/    6.28 cpu med/min    12.81/   12.27 minflt med 434
+  sci-r-hit   nw=4 wall med/min     6.69/    5.74 cpu med/min    14.65/   13.02 minflt med 537
+  sci-r-hit   nw=5 wall med/min     5.80/    5.48 cpu med/min    15.26/   14.27 minflt med 732
+  sci-r-hit   nw=6 wall med/min     6.41/    5.46 cpu med/min    15.61/   14.87 minflt med 730
+  sci-r-hit   nw=8 wall med/min     5.95/    5.26 cpu med/min    14.81/   14.29 minflt med 728
+  sci-r-miss  nw=1 wall med/min     9.68/    9.25 cpu med/min     9.29/    8.81 minflt med 181
+  sci-r-miss  nw=2 wall med/min     7.36/    6.52 cpu med/min    11.09/   10.07 minflt med 303
+  sci-r-miss  nw=3 wall med/min     6.47/    5.83 cpu med/min    11.61/   11.00 minflt med 389
+  sci-r-miss  nw=4 wall med/min     5.86/    5.05 cpu med/min    12.09/   11.06 minflt med 482
+  sci-r-miss  nw=5 wall med/min     6.10/    5.02 cpu med/min    13.87/   12.18 minflt med 653
+  sci-r-miss  nw=6 wall med/min     5.85/    5.42 cpu med/min    13.54/   12.49 minflt med 655
+  sci-r-miss  nw=8 wall med/min     6.23/    5.17 cpu med/min    14.22/   12.52 minflt med 670
+  sci-r-l     nw=1 wall med/min     8.81/    8.28 cpu med/min     8.46/    7.81 minflt med 187
+  sci-r-l     nw=2 wall med/min     7.28/    6.90 cpu med/min    10.96/   10.08 minflt med 308
+  sci-r-l     nw=3 wall med/min     6.18/    5.54 cpu med/min    11.70/   10.29 minflt med 398
+  sci-r-l     nw=4 wall med/min     5.84/    5.02 cpu med/min    12.02/   10.44 minflt med 494
+  sci-r-l     nw=5 wall med/min     5.51/    5.07 cpu med/min    12.92/   12.03 minflt med 670
+  sci-r-l     nw=6 wall med/min     5.45/    4.79 cpu med/min    13.04/   11.47 minflt med 662
+  sci-r-l     nw=8 wall med/min     5.77/    5.03 cpu med/min    13.29/   11.81 minflt med 662
+  --files     nw=1 wall med/min     2.47/    2.25 cpu med/min     2.17/    2.01 minflt med 148
+  --files     nw=2 wall med/min     2.50/    2.29 cpu med/min     2.16/    2.04 minflt med 148
+  --files     nw=3 wall med/min     2.63/    2.49 cpu med/min     2.32/    2.22 minflt med 148
+  --files     nw=4 wall med/min     2.49/    2.23 cpu med/min     2.16/    1.98 minflt med 148
+  --files     nw=5 wall med/min     2.24/    2.08 cpu med/min     2.00/    1.87 minflt med 149
+  --files     nw=6 wall med/min     2.54/    2.21 cpu med/min     2.29/    1.98 minflt med 148
+  --files     nw=8 wall med/min     2.62/    2.43 cpu med/min     2.36/    2.13 minflt med 149
 PRICE_BENCH_DONE

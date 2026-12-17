@@ -1,5 +1,5 @@
 import os, resource, statistics, subprocess, sys, time
-os.chdir("/media/vdb/sunny/sagrep-hitfaults")
+os.chdir("/media/vdb/sunny/sagrep-hitminflt")
 P = "needle-xyz"
 def run(cmd):
     e = dict(os.environ, LC_ALL="C")
@@ -22,7 +22,7 @@ cells = {
  "-c":   (["-F", "-c", "--", P, "corpus/high.txt"], B + ["-c", "--", P, "corpus/high.txt"]),
  "-n":   (["-n", "-F", "--", P, "corpus/high.txt"], B + ["-n", "--", P, "corpus/high.txt"]),
 }
-names = sys.argv[1:] or ["base", "hitfaults", "bgrep"]
+names = sys.argv[1:] or ["base", "hitminflt", "bgrep"]
 for rnd in range(2):
     print(f"== round {rnd+1} load {[round(x,2) for x in os.getloadavg()]}", flush=True)
     for label, (sa_args, bg_args) in cells.items():

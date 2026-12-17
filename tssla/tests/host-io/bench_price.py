@@ -1,5 +1,5 @@
 import os, resource, statistics, subprocess, sys, time
-os.chdir("/media/vdb/sunny/sagrep-hitfaults")
+os.chdir("/media/vdb/sunny/sagrep-hitminflt")
 SCI = "/media/vdb/beacon-work/sci/src"
 def run(cmd, env_extra=None):
     e = dict(os.environ, LC_ALL="C")

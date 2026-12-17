@@ -1,22 +1,17 @@
-== build v1 load 3.53 4.50 6.36
-v1 ab536087fb5c7783502a1154b92ec1f0c68c8b6784c8726492b79c0b2fdb778c
+== build v1 load 2.55 3.17 4.55
+v1 8af4a07ff1da60bf907cd3487d80565767e02c67eb58f3c983737cc19ca2cbcf
 fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727792 Dec 17 11:19 sagrep-v1
-== build v2 load 3.93 4.48 6.28
-v2 20938ecff91199e7e396f3febb89fd712a06db4d912de07011d33fd0e117dc56
+-rwxr-xr-x 1 root root 727808 Dec 17 12:43 sagrep-v1
+== build v2 load 4.67 3.60 4.63
+v2 3b335f00f30dc31c9126000e669576e575a5a8a6075490988db946c52f4affe7
 fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727792 Dec 17 11:20 sagrep-v2
-== build v3 load 4.03 4.45 6.21
-v3 5793b7bd915f4703fc6552b9e910e52fe818616604bc5d683d2e322eb8c6386a
+-rwxr-xr-x 1 root root 727808 Dec 17 12:43 sagrep-v2
+== build v3 load 5.01 3.79 4.67
+v3 3e85b43029ba5e97366f03880f797b15928677b884d8e10ca08bb99dfa597436
 fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727792 Dec 17 11:20 sagrep-v3
-== build v4 load 3.88 4.37 6.13
-v4 111cd680bfae96cb0ebf15f4abbbf2dde8b3483a02df6a38621d2531af20f47f
-fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727792 Dec 17 11:21 sagrep-v4
+-rwxr-xr-x 1 root root 727808 Dec 17 12:44 sagrep-v3
 == md5 spot vs base
 args: -F -r -- allocator /media/vdb/beacon-work/sci/src
-70dc51133df243ceab038236dbfa3cd6  -
 70dc51133df243ceab038236dbfa3cd6  -
 70dc51133df243ceab038236dbfa3cd6  -
 70dc51133df243ceab038236dbfa3cd6  -
@@ -26,9 +21,7 @@ d41d8cd98f00b204e9800998ecf8427e  -
 d41d8cd98f00b204e9800998ecf8427e  -
 d41d8cd98f00b204e9800998ecf8427e  -
 d41d8cd98f00b204e9800998ecf8427e  -
-d41d8cd98f00b204e9800998ecf8427e  -
 args: -F -l -r -- allocator /media/vdb/beacon-work/sci/src
-b77006684757f554f3d816fccc3a9157  -
 b77006684757f554f3d816fccc3a9157  -
 b77006684757f554f3d816fccc3a9157  -
 b77006684757f554f3d816fccc3a9157  -
@@ -38,9 +31,7 @@ args: -F --files /media/vdb/beacon-work/sci/src
 61c01e296ec91fa09a7c8ab44728a38e  -
 61c01e296ec91fa09a7c8ab44728a38e  -
 61c01e296ec91fa09a7c8ab44728a38e  -
-61c01e296ec91fa09a7c8ab44728a38e  -
 args: -F -r -- allocator corpus/tree
-d41d8cd98f00b204e9800998ecf8427e  -
 d41d8cd98f00b204e9800998ecf8427e  -
 d41d8cd98f00b204e9800998ecf8427e  -
 d41d8cd98f00b204e9800998ecf8427e  -
@@ -50,9 +41,7 @@ e322d3b7abcb9ec0fdda979d5ba48e11  -
 e322d3b7abcb9ec0fdda979d5ba48e11  -
 e322d3b7abcb9ec0fdda979d5ba48e11  -
 e322d3b7abcb9ec0fdda979d5ba48e11  -
-e322d3b7abcb9ec0fdda979d5ba48e11  -
 args: -F needle-xyz low.txt
-aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
 aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
 aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
 aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
@@ -62,15 +51,12 @@ b0006a1591a3937fe04b48b9c62130b0  -
 b0006a1591a3937fe04b48b9c62130b0  -
 b0006a1591a3937fe04b48b9c62130b0  -
 b0006a1591a3937fe04b48b9c62130b0  -
-b0006a1591a3937fe04b48b9c62130b0  -
 args: -F needle-xyz corpus/high.txt
 b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
-b8c33f26e7c4c02cf68e98618bf82195  -
 args: -i -F NEEDLE-XYZ corpus/high.txt
-b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
