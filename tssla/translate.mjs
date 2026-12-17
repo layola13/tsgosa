@@ -27367,7 +27367,27 @@ L_SETSTATE:
     br small -> L_COPYOUT, L_HANDOVER
 L_COPYOUT:
     !small
+    hrbig = uge olen, 65536
+    br hrbig -> L_HRCAP, L_HRSZ
+L_HRCAP:
+    !hrbig
+    hrcsz = add olen, 1
+    hrcmp = ult hrcsz, 327680
+    br hrcmp -> L_HRCAP2, L_HRCAP3
+L_HRCAP2:
+    !hrcmp
+    !hrcsz
+    csz0 = add 327680, 0
+    jmp L_HRSZDONE
+L_HRCAP3:
+    !hrcmp
+    csz0 = add hrcsz, 0
+    !hrcsz
+    jmp L_HRSZDONE
+L_HRSZ:
+    !hrbig
     csz0 = add olen, 1
+L_HRSZDONE:
     cszsmall = ult csz0, 16
     br cszsmall -> L_CMIN16, L_CNEEDSET
 L_CMIN16:

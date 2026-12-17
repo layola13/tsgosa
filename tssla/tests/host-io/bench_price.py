@@ -1,28 +1,37 @@
-#!/usr/bin/env python3
 import os, resource, statistics, subprocess, sys, time
-os.chdir("/media/vdb/sunny/sagrep-scirserial")
-SCI="/media/vdb/beacon-work/sci/src"
-def run(argv):
-    t0=time.perf_counter()
-    subprocess.run(argv,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-    wall=(time.perf_counter()-t0)*1000
-    return wall,resource.getrusage(resource.RUSAGE_CHILDREN)
-def bench(label,argv,reps=15):
-    walls=[];cpus=[];flts=[];prev=None
-    for i in range(reps+2):
-        w,ru=run(argv)
-        cpu=(ru.ru_utime+ru.ru_stime)*1000
-        if prev is not None and i>=2:
-            walls.append(w);cpus.append(cpu-prev[0]);flts.append(ru.ru_minflt-prev[1])
-        prev=(cpu,ru.ru_minflt)
-    print(f"  {label:22s} wall med/min {statistics.median(walls):8.2f}/{min(walls):8.2f} cpu med/q1/min {statistics.median(cpus):8.2f}/{sorted(cpus)[len(cpus)//4]:8.2f}/{min(cpus):8.2f} minflt med {int(statistics.median(flts))}",flush=True)
-names=sys.argv[1:] or ["base","bgrep"]
-for rnd in (1,2):
-    print(f"== round {rnd} load {os.getloadavg()}",flush=True)
-    for n in names:
-        b="./sagrep-base" if n=="base" else "./bgrep" if n=="bgrep" else f"./sagrep-{n}"
-        bench(f"sci-r {n} miss",[b,"-r","-F","needle-xyz",SCI])
-        bench(f"sci-r {n} hit",[b,"-r","-F","pub fn",SCI])
-    bench("files base",["./sagrep-base","--files",SCI])
-    bench("files bgrep",["./bgrep","--files",SCI])
+os.chdir("/media/vdb/sunny/sagrep-highresid")
+P = "needle-xyz"
+def run(cmd):
+    e = dict(os.environ, LC_ALL="C")
+    r0 = resource.getrusage(resource.RUSAGE_CHILDREN)
+    t = time.perf_counter()
+    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=e)
+    wall = (time.perf_counter() - t) * 1e3
+    r1 = resource.getrusage(resource.RUSAGE_CHILDREN)
+    cpu = ((r1.ru_utime - r0.ru_utime) + (r1.ru_stime - r0.ru_stime)) * 1e3
+    return wall, cpu, r1.ru_minflt - r0.ru_minflt
+cells = {
+ "high":   ["-F", "--", P, "corpus/high.txt"],
+ "highmiss": ["-F", "--", "needle-zzz-absent", "corpus/high.txt"],
+ "-i":     ["-i", "-F", "--", "NEEDLE-XYZ", "corpus/high.txt"],
+ "-c":     ["-F", "-c", "--", P, "corpus/high.txt"],
+ "-n":     ["-n", "-F", "--", P, "corpus/high.txt"],
+ "low":    ["-F", "--", P, "low.txt"],
+ "empty":  ["-F", "--", P, "/dev/null"],
+}
+names = sys.argv[1:] or ["base", "bgrep"]
+for rnd in range(2):
+    print(f"== round {rnd+1} load {[round(x,2) for x in os.getloadavg()]}", flush=True)
+    for label, args in cells.items():
+        data = {k: [] for k in names}
+        for i in range(18):
+            for k in names:
+                b = "./bgrep" if k == "bgrep" else f"./sagrep-{k}"
+                v = run([b] + args)
+                if i >= 3: data[k].append(v)
+        for k, vs in data.items():
+            med = [statistics.median([v[j] for v in vs]) for j in range(3)]
+            mn = [min(v[j] for v in vs) for j in range(3)]
+            q1 = sorted(v[1] for v in vs)[len(vs)//4]
+            print(f"  {label:9s} {k:7s} wall med/min {med[0]:8.2f}/{mn[0]:8.2f} cpu med/q1/min {med[1]:8.2f}/{q1:8.2f}/{mn[1]:8.2f} minflt med {int(med[2])} min {int(mn[2])}", flush=True)
 print("PRICE_BENCH_DONE")

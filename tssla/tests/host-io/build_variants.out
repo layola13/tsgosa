@@ -1,13 +1,18 @@
-== build v1 load 3.30 3.23 4.99
-patched v1 ok -> /media/vdb/sunny/sagrep-scirserial/wt/tssla/translate.mjs 1126988
+== build v1 load 8.50 9.10 9.45
+v1 71e26e52d1060f70ce7dc94b6c07e870fe76ecb09a34f76b7fba213fc95800ae
 fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727728 Dec 17 07:08 sagrep-v1
-== build v2 load 3.55 3.26 4.75
-patched v2 ok -> /media/vdb/sunny/sagrep-scirserial/wt/tssla/translate.mjs 1127006
+-rwxr-xr-x 1 root root 727856 Dec 17 08:31 sagrep-v1
+== build v2 load 10.06 9.45 9.55
+v2 9340fb42b0313ddc5cd02dd52af0ef94872ce466ed1f84bf013e7060080bb08e
 fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727744 Dec 17 07:10 sagrep-v2
+-rwxr-xr-x 1 root root 727744 Dec 17 08:32 sagrep-v2
+== build v3 load 10.14 9.56 9.58
+v3 635c2a516ce63ea2a735f708dd96fca80da9e2bdee128d065167ad9977af569b
+fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
+-rwxr-xr-x 1 root root 727848 Dec 17 08:32 sagrep-v3
 == md5 spot vs base
 args: -r -F needle-xyz /media/vdb/beacon-work/sci/src
+d41d8cd98f00b204e9800998ecf8427e  -
 d41d8cd98f00b204e9800998ecf8427e  -
 d41d8cd98f00b204e9800998ecf8427e  -
 d41d8cd98f00b204e9800998ecf8427e  -
@@ -15,7 +20,9 @@ args: -r -F pub\ fn /media/vdb/beacon-work/sci/src
 665e3183d8542f58c45c4b8a179d49ee  -
 665e3183d8542f58c45c4b8a179d49ee  -
 665e3183d8542f58c45c4b8a179d49ee  -
+665e3183d8542f58c45c4b8a179d49ee  -
 args: --files /media/vdb/beacon-work/sci/src
+61c01e296ec91fa09a7c8ab44728a38e  -
 61c01e296ec91fa09a7c8ab44728a38e  -
 61c01e296ec91fa09a7c8ab44728a38e  -
 61c01e296ec91fa09a7c8ab44728a38e  -
@@ -23,7 +30,9 @@ args: -n -F needle-xyz corpus/high.txt
 e322d3b7abcb9ec0fdda979d5ba48e11  -
 e322d3b7abcb9ec0fdda979d5ba48e11  -
 e322d3b7abcb9ec0fdda979d5ba48e11  -
+e322d3b7abcb9ec0fdda979d5ba48e11  -
 args: -F needle-xyz low.txt
+aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
 aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
 aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
 aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
@@ -31,5 +40,15 @@ args: -c -F needle-xyz corpus/high.txt
 b0006a1591a3937fe04b48b9c62130b0  -
 b0006a1591a3937fe04b48b9c62130b0  -
 b0006a1591a3937fe04b48b9c62130b0  -
+b0006a1591a3937fe04b48b9c62130b0  -
+args: -F needle-xyz corpus/high.txt
+b8c33f26e7c4c02cf68e98618bf82195  -
+b8c33f26e7c4c02cf68e98618bf82195  -
+b8c33f26e7c4c02cf68e98618bf82195  -
+b8c33f26e7c4c02cf68e98618bf82195  -
+args: -i -F NEEDLE-XYZ corpus/high.txt
+b8c33f26e7c4c02cf68e98618bf82195  -
+b8c33f26e7c4c02cf68e98618bf82195  -
+b8c33f26e7c4c02cf68e98618bf82195  -
+b8c33f26e7c4c02cf68e98618bf82195  -
 BUILD_VARIANTS_DONE
-BUILD_EXIT=0
