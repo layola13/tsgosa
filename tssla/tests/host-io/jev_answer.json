@@ -1,22 +1,22 @@
 {
   "model": "jev-1.14.0",
   "answers": {
-    "hitminflt_subset": {
+    "missminflt_subset": {
       "type": "choice",
-      "choice": "A_readbuf64k",
-      "confidence": 0.84,
+      "choice": "A_nwcap4",
+      "confidence": 0.92,
       "probabilities": {
-        "A_readbuf64k": 0.87,
-        "B_readbuf64k_flush8k": 0.04,
-        "C_readbuf64k_blkshrink": 0.01,
-        "D_nwcap5": 0.03,
-        "E_readbuf64k_nwcap5": 0.01,
-        "F_stop": 0.04
+        "A_nwcap4": 0.93,
+        "B_blkshrink": 0.01,
+        "C_blk_under_mmap": 0.0,
+        "D_readbuf32k": 0.01,
+        "E_nwcap4_blkshrink": 0.0,
+        "F_stop": 0.05
       }
     }
   },
   "usage": {
-    "input_tokens": 1393,
-    "output_tokens": 107
+    "input_tokens": 1480,
+    "output_tokens": 91
   }
 }

@@ -1,26 +1,26 @@
 patched ok
-=== build v2 ===
-v2 3b335f00f30dc31c9126000e669576e575a5a8a6075490988db946c52f4affe7
+=== build v1 ===
+v1 9810ecea3aff6cec384b4c72c7ee704d1e393cbf4721d596ebe0a87e023d1d8a
 fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
 build rc=0
--rwxr-xr-x 1 root root 727808 Dec 17 12:47 sagrep-hitminflt
-	linux-vdso.so.1 (0x000075bd0d594000)
-	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000075bd0d200000)
-	/lib64/ld-linux-x86-64.so.2 (0x000075bd0d596000)
+-rwxr-xr-x 1 root root 727808 Dec 17 13:29 sagrep-missminflt
+	linux-vdso.so.1 (0x0000706efc7cf000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x0000706efc400000)
+	/lib64/ld-linux-x86-64.so.2 (0x0000706efc7d1000)
 === verify check ===
-sagrep-hitminflt: 21 small grep comparisons and 5 specification cases passed
-sagrep-hitminflt: 7 byte-for-byte three-way small comparisons passed
-sagrep-hitminflt: 'allocator' sci src three-way sorted diff empty (10833 lines)
-sagrep-hitminflt: 'pub fn' sci src three-way sorted diff empty (4291 lines)
-sagrep-hitminflt: 'error.OutOfMemory' sci src three-way sorted diff empty (182 lines)
-sagrep-hitminflt: -l and --files sorted comparisons passed
-sagrep-hitminflt: large-file split, match order and late NUL passed
+sagrep-missminflt: 21 small grep comparisons and 5 specification cases passed
+sagrep-missminflt: 7 byte-for-byte three-way small comparisons passed
+sagrep-missminflt: 'allocator' sci src three-way sorted diff empty (10833 lines)
+sagrep-missminflt: 'pub fn' sci src three-way sorted diff empty (4291 lines)
+sagrep-missminflt: 'error.OutOfMemory' sci src three-way sorted diff empty (182 lines)
+sagrep-missminflt: -l and --files sorted comparisons passed
+sagrep-missminflt: large-file split, match order and late NUL passed
 verify rc=0
 === ftest_nf ===
 ftest_nf 115/115
 === ftest_stream ===
-/media/vdb/sunny/sagrep-hitminflt/sagrep-hitminflt: 59/61 exact vs GNU
-  FAIL ['--', 'needle-xyz'] rc 0/0 lines 585/878 dlines -293 outbytes 49140/73752 errmatch True
+/media/vdb/sunny/sagrep-missminflt/sagrep-missminflt: 59/61 exact vs GNU
+  FAIL ['--', 'needle-xyz'] rc 0/0 lines 585/780 dlines -195 outbytes 49140/65520 errmatch True
   FAIL ['--', 'needle-xyz'] rc 0/0 lines 5851/5949 dlines -98 outbytes 491484/499716 errmatch True
 stream rc=0
 === bincheck ===
@@ -57,7 +57,7 @@ ftest_highi 100/100
 4ae06f89f5c5668ef0d3ae77a73087e6  -
 4ae06f89f5c5668ef0d3ae77a73087e6  -
 4ae06f89f5c5668ef0d3ae77a73087e6  -
-=== md5 vs hitfaults base ===
+=== md5 vs hitminflt base ===
 args: -n -F needle-xyz corpus/high.txt
 4ae06f89f5c5668ef0d3ae77a73087e6  -
 4ae06f89f5c5668ef0d3ae77a73087e6  -
@@ -76,6 +76,6 @@ aa3f91c4ef60c337b1c7a49cc0ef7a6d  -
 args: -n -F needle-xyz low.txt
 044059a541fee47a077a1873f86c7c21  -
 044059a541fee47a077a1873f86c7c21  -
-/dev/vdb        492G  443G   24G  95% /media/vdb
-6.37 5.22 5.04
+/dev/vdb        492G  449G   18G  97% /media/vdb
+8.69 7.22 7.49
 FTEST_SCIRRESID_DONE

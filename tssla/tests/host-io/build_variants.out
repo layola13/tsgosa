@@ -1,15 +1,15 @@
-== build v1 load 2.55 3.17 4.55
-v1 8af4a07ff1da60bf907cd3487d80565767e02c67eb58f3c983737cc19ca2cbcf
+== build v1 load 5.25 6.09 7.54
+v1 9810ecea3aff6cec384b4c72c7ee704d1e393cbf4721d596ebe0a87e023d1d8a
 fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727808 Dec 17 12:43 sagrep-v1
-== build v2 load 4.67 3.60 4.63
-v2 3b335f00f30dc31c9126000e669576e575a5a8a6075490988db946c52f4affe7
+-rwxr-xr-x 1 root root 727808 Dec 17 13:24 sagrep-v1
+== build v2 load 5.93 6.12 7.48
+v2 8e94049e7e45a77f52f46e470cc62022f4d252661f5adec38bfcf295fb18f507
 fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727808 Dec 17 12:43 sagrep-v2
-== build v3 load 5.01 3.79 4.67
-v3 3e85b43029ba5e97366f03880f797b15928677b884d8e10ca08bb99dfa597436
+-rwxr-xr-x 1 root root 727808 Dec 17 13:25 sagrep-v2
+== build v3 load 5.46 6.02 7.39
+v3 a481eb6eeb52148c412f6ce14805797bba99045253cc56055add5d676692c11c
 fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727808 Dec 17 12:44 sagrep-v3
+-rwxr-xr-x 1 root root 727808 Dec 17 13:25 sagrep-v3
 == md5 spot vs base
 args: -F -r -- allocator /media/vdb/beacon-work/sci/src
 70dc51133df243ceab038236dbfa3cd6  -
