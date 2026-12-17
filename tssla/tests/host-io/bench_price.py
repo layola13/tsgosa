@@ -1,5 +1,5 @@
 import os, resource, statistics, subprocess, sys, time
-os.chdir("/media/vdb/sunny/sagrep-missminflt")
+os.chdir("/media/vdb/sunny/sagrep-lminflt")
 SCI = "/media/vdb/beacon-work/sci/src"
 def run(cmd, env_extra=None):
     e = dict(os.environ, LC_ALL="C")
@@ -12,18 +12,17 @@ def run(cmd, env_extra=None):
     cpu = ((r1.ru_utime - r0.ru_utime) + (r1.ru_stime - r0.ru_stime)) * 1e3
     return wall, cpu, r1.ru_minflt - r0.ru_minflt
 B = ["-F", "--no-config", "--no-unicode", "--color=never", "--no-heading"]
-# label -> (sa args, bgrep args)
 cells = {
+ "sci-r-l-hit":  (["-F", "-l", "-r", "--", "allocator", SCI],
+                B + ["--hidden", "--no-ignore", "-l", "-j", "8", "--", "allocator", SCI]),
+ "sci-r-l-miss": (["-F", "-l", "-r", "--", "needle-xyz", SCI],
+                B + ["--hidden", "--no-ignore", "-l", "-j", "8", "--", "needle-xyz", SCI]),
  "sci-r-hit":  (["-F", "-r", "--", "allocator", SCI],
                 B + ["--hidden", "--no-ignore", "--with-filename", "-j", "8", "--", "allocator", SCI]),
  "sci-r-miss": (["-F", "-r", "--", "needle-xyz", SCI],
                 B + ["--hidden", "--no-ignore", "--with-filename", "-j", "8", "--", "needle-xyz", SCI]),
- "sci-r-l":    (["-F", "-l", "-r", "--", "allocator", SCI],
-                B + ["--hidden", "--no-ignore", "-l", "-j", "8", "--", "allocator", SCI]),
  "--files":    (["-F", "--files", SCI],
                 B + ["--hidden", "--no-ignore", "--files", SCI]),
- "low":        (["-F", "--", "needle-xyz", "low.txt"], B + ["--", "needle-xyz", "low.txt"]),
- "high":       (["-F", "--", "needle-xyz", "corpus/high.txt"], B + ["--", "needle-xyz", "corpus/high.txt"]),
  "empty":      (["-F", "--", "needle-xyz", "/dev/null"], B + ["--", "needle-xyz", "/dev/null"]),
 }
 names = sys.argv[1:] or ["base", "bgrep"]
@@ -40,16 +39,16 @@ for rnd in range(2):
             med = [statistics.median([v[j] for v in vs]) for j in range(3)]
             mn = [min(v[j] for v in vs) for j in range(3)]
             q1 = sorted(v[1] for v in vs)[len(vs)//4]
-            print(f"  {label:11s} {k:7s} wall med/min {med[0]:8.2f}/{mn[0]:8.2f} cpu med/q1/min {med[1]:8.2f}/{q1:8.2f}/{mn[1]:8.2f} minflt med {int(med[2])} min {int(mn[2])}", flush=True)
-print("== nw scaling sci-r (SAGREP_THREADS, base only)")
-for label in ["sci-r-hit", "sci-r-miss", "sci-r-l", "--files"]:
+            print(f"  {label:13s} {k:7s} wall med/min {med[0]:8.2f}/{mn[0]:8.2f} cpu med/q1/min {med[1]:8.2f}/{q1:8.2f}/{mn[1]:8.2f} minflt med {int(med[2])} min {int(mn[2])}", flush=True)
+print("== nw scaling (SAGREP_THREADS, base only)")
+for label in ["sci-r-l-hit", "sci-r-l-miss", "sci-r-hit", "sci-r-miss"]:
     args = cells[label][0]
-    for nw in ["1", "2", "3", "4", "5", "6", "8"]:
+    for nw in ["1", "2", "3", "4", "5", "6"]:
         vs = []
         for i in range(13):
             v = run(["./sagrep-base"] + args, {"SAGREP_THREADS": nw})
             if i >= 3: vs.append(v)
         med = [statistics.median([v[j] for v in vs]) for j in range(3)]
         mn = [min(v[j] for v in vs) for j in range(3)]
-        print(f"  {label:11s} nw={nw} wall med/min {med[0]:8.2f}/{mn[0]:8.2f} cpu med/min {med[1]:8.2f}/{mn[1]:8.2f} minflt med {int(med[2])}", flush=True)
+        print(f"  {label:13s} nw={nw} wall med/min {med[0]:8.2f}/{mn[0]:8.2f} cpu med/min {med[1]:8.2f}/{mn[1]:8.2f} minflt med {int(med[2])}", flush=True)
 print("PRICE_BENCH_DONE")

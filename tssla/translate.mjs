@@ -32770,7 +32770,7 @@ L_CAP4:
     br islcap -> L_CAP5L, L_CAP7P
 L_CAP5L:
     !islcap
-    store nw_slot+0, 4 as u64
+    store nw_slot+0, 3 as u64
     jmp L_SPAWN
 L_CAP7P:
     !islcap
