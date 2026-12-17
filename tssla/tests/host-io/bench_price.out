@@ -1,13 +1,55 @@
-== round 1 load [17.14, 15.65, 18.1]
-  low base         wall med/min   411.54/  101.91 cpu med/q1/min   120.81/  113.90/   44.42 minflt med 1272
-  low bgrep        wall med/min   197.46/  104.12 cpu med/q1/min   101.23/   98.15/   29.18 minflt med 294
-  low base t1      wall med/min   273.74/  113.18 cpu med/q1/min   104.80/   95.91/   34.22 minflt med 299
-  low base t4      wall med/min   293.48/  124.65 cpu med/q1/min   113.10/  108.62/   35.97 minflt med 715
-  low base miss    wall med/min   290.87/  115.05 cpu med/q1/min   122.63/   46.89/   43.49 minflt med 1270
-== round 2 load [18.99, 16.25, 18.23]
-  low base         wall med/min   314.02/  184.72 cpu med/q1/min   114.31/   47.25/   41.74 minflt med 1272
-  low bgrep        wall med/min   213.55/   90.46 cpu med/q1/min   101.26/   31.01/   29.45 minflt med 294
-  low base t1      wall med/min   273.78/  109.79 cpu med/q1/min   104.33/   37.75/   33.78 minflt med 299
-  low base t4      wall med/min   220.52/  103.19 cpu med/q1/min   109.56/   39.30/   36.01 minflt med 715
-  low base miss    wall med/min   391.68/  108.17 cpu med/q1/min   127.39/   46.24/   42.66 minflt med 1269
+== round 1 load (2.9404296875, 3.89404296875, 6.5439453125)
+  sci-r base miss        wall med/min     7.71/    6.32 cpu med/q1/min    17.08/   15.48/   14.35 minflt med 734
+  sci-r base hit         wall med/min     9.02/    6.82 cpu med/q1/min    18.50/   17.75/   16.40 minflt med 824
+  sci-r bgrep miss       wall med/min    12.11/    7.79 cpu med/q1/min    17.96/   16.35/   15.08 minflt med 492
+  sci-r bgrep hit        wall med/min    13.51/    9.61 cpu med/q1/min    20.10/   19.28/   18.13 minflt med 579
+  files base             wall med/min     2.74/    2.29 cpu med/q1/min     2.38/    2.17/    2.05 minflt med 148
+  files bgrep            wall med/min     4.21/    3.88 cpu med/q1/min     6.33/    5.93/    5.66 minflt med 300
+== round 2 load (2.86474609375, 3.8623046875, 6.51953125)
+  sci-r base miss        wall med/min     9.36/    6.03 cpu med/q1/min    17.26/   15.24/   14.75 minflt med 737
+  sci-r base hit         wall med/min     8.48/    6.99 cpu med/q1/min    17.90/   17.34/   15.53 minflt med 831
+  sci-r bgrep miss       wall med/min    10.31/    7.89 cpu med/q1/min    17.53/   16.16/   15.35 minflt med 499
+  sci-r bgrep hit        wall med/min    12.13/    7.86 cpu med/q1/min    19.94/   18.94/   18.05 minflt med 572
+  files base             wall med/min     2.62/    2.24 cpu med/q1/min     2.35/    2.29/    2.01 minflt med 149
+  files bgrep            wall med/min     4.80/    3.87 cpu med/q1/min     7.57/    6.48/    6.02 minflt med 300
 PRICE_BENCH_DONE
+==strace-base
+strace: Process 1785992 attached
+strace: Process 1785993 attached
+strace: Process 1785994 attached
+strace: Process 1785995 attached
+strace: Process 1785996 attached
+strace: Process 1785997 attached
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+ 34.24    0.044278          86       511           read
+ 29.12    0.037662          67       555         4 openat
+ 24.05    0.031107          56       551           close
+  4.45    0.005753        1438         4           futex
+  1.66    0.002153          27        78           getdents64
+  1.41    0.001821          37        48           mmap
+  0.92    0.001187          47        25           rt_sigprocmask
+  0.87    0.001125          26        42           fstat
+  0.74    0.000959         159         6           clone3
+  0.71    0.000917          61        15           mprotect
+  0.56    0.000730         730         1           execve
+  0.55    0.000713          29        24           munmap
+  0.26    0.000333          47         7           rseq
+  0.22    0.000288          41         7           set_robust_list
+  0.18    0.000232          38         6           madvise
+  0.01    0.000018           6         3           brk
+  0.01    0.000015           3         5         3 newfstatat
+  0.01    0.000010           5         2           rt_sigaction
+  0.01    0.000007           7         1           prlimit64
+  0.01    0.000007           7         1           getrandom
+  0.00    0.000005           5         1         1 fcntl
+  0.00    0.000003           3         1           arch_prctl
+  0.00    0.000003           3         1           set_tid_address
+  0.00    0.000000           0         2           pread64
+  0.00    0.000000           0         1         1 access
+  0.00    0.000000           0         1           readlinkat
+------ ----------- ----------- --------- --------- ----------------
+100.00    0.129326          68      1899         9 total
+==strace-bgrep
+strace: Cannot stat './sagrep-bgrep': No such file or directory
+BENCH_ALL_DONE

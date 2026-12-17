@@ -1,77 +1,77 @@
-gate start 05:25:47 load 11.86 20.40 24.91
+gate start 07:17:55 load 7.62 6.83 5.83
 === nameset PAR4 ===
-list nameset.list tag=lowfutex-nameset done
+list nameset.list tag=scirserial-nameset done
 === nameset ===
      63 OK
       3 REJECT
 any-destructure-rest REJECT REJECT UNSUPPORTED_ANY_ESCAPE binary + on any/unknown (6-7)
 tail-fn REJECT REJECT UNSUPPORTED_CALL_TARGET calling a opt value
 x10-union-elem REJECT REJECT UNSUPPORTED_ANY_ESCAPE union value into num type without a tag check (6-7)
-F1 OK tr=0 48s
-F3 OK tr=0 94s
-F4 OK tr=0 130s
-F4-async REJECT tr=3 0s
-001 REJECT tr=3 2s
+F1 OK tr=0 47s
+F3 OK tr=0 101s
+F4 OK tr=0 132s
+F4-async REJECT tr=3 1s
+001 REJECT tr=3 0s
 R01 REJECT tr=3 1s
 R02 REJECT tr=3 0s
 R03 REJECT tr=3 1s
 R04 REJECT tr=3 0s
 R05 REJECT tr=3 1s
-R06 REJECT tr=3 1s
-R07 REJECT tr=3 0s
-R08 REJECT tr=3 0s
+R06 REJECT tr=3 0s
+R07 REJECT tr=3 1s
+R08 REJECT tr=3 1s
 prim tr rc=0
 prim build rc=0
 prim run rc=0
 prim sha=ab8da104af7953f0b1006c47d6152c1f9173fc31204c1f38feae59b01f094281
 === gate0 ===
-001	neg	3	REJECT UNSUPPORTED_BIGINT bigint type (6-1b)	-	-	-	REJECT	2
-F1	gate0	0	-	78126d0ec1c29c0a869ba66e689cf98f6d1e3f6be03799a604254b801d397b9f	0	0	OK	48
-F3	gate0	0	-	9282bae1ef57ebe9611a65f18ee971a2ac7b900faff75a41087a4a99c84b0394	0	0	OK	94
-F4-async	gate0	3	REJECT UNSUPPORTED_ASYNC async function (B class: executor lowering not in batch 1)	-	-	-	REJECT	0
-F4	gate0	0	-	7412ef66e5dae40c6ff9c549e62aab82f3e8af1f6a2f20facfa1154eef50e76e	0	0	OK	130
+001	neg	3	REJECT UNSUPPORTED_BIGINT bigint type (6-1b)	-	-	-	REJECT	0
+F1	gate0	0	-	78126d0ec1c29c0a869ba66e689cf98f6d1e3f6be03799a604254b801d397b9f	0	0	OK	47
+F3	gate0	0	-	9282bae1ef57ebe9611a65f18ee971a2ac7b900faff75a41087a4a99c84b0394	0	0	OK	101
+F4-async	gate0	3	REJECT UNSUPPORTED_ASYNC async function (B class: executor lowering not in batch 1)	-	-	-	REJECT	1
+F4	gate0	0	-	7412ef66e5dae40c6ff9c549e62aab82f3e8af1f6a2f20facfa1154eef50e76e	0	0	OK	132
 R01	neg	3	REJECT UNSUPPORTED_EVAL eval()	-	-	-	REJECT	1
 R02	neg	3	REJECT UNSUPPORTED_DYNAMIC_EXEC new Function()	-	-	-	REJECT	0
 R03	neg	3	REJECT UNSUPPORTED_WITH_STATEMENT with statement	-	-	-	REJECT	1
 R04	neg	3	REJECT UNSUPPORTED_REFLECT_META new Proxy()	-	-	-	REJECT	0
 R05	neg	3	REJECT UNSUPPORTED_PROTO_MUTATION prototype mutation	-	-	-	REJECT	1
-R06	neg	3	REJECT UNSUPPORTED_MIXIN_REFLECTION class extends non-class value (mixin)	-	-	-	REJECT	1
-R07	neg	3	REJECT UNSUPPORTED_ANY_ESCAPE binary + on any/unknown (6-7)	-	-	-	REJECT	0
-R08	neg	3	REJECT UNSUPPORTED_PROTO_MUTATION __proto__ key in object literal	-	-	-	REJECT	0
-=== oracle 169 PAR4 05:56:22 load 10.09 10.07 14.44 ===
+R06	neg	3	REJECT UNSUPPORTED_MIXIN_REFLECTION class extends non-class value (mixin)	-	-	-	REJECT	0
+R07	neg	3	REJECT UNSUPPORTED_ANY_ESCAPE binary + on any/unknown (6-7)	-	-	-	REJECT	1
+R08	neg	3	REJECT UNSUPPORTED_PROTO_MUTATION __proto__ key in object literal	-	-	-	REJECT	1
+=== oracle 169 PAR4 07:41:23 load 4.97 6.73 7.59 ===
 oracle run rc=0
 oracle compare rc=0
-items: 169  missing-lowfutex: []  missing-itoalow: []
-verdict counts itoalow: {'REJECT': 61, 'OK': 93, 'TRANSLATED': 15}
+items: 169  missing-scirserial: []  missing-lowfutex: []
 verdict counts lowfutex: {'REJECT': 61, 'OK': 93, 'TRANSLATED': 15}
+verdict counts scirserial: {'REJECT': 61, 'OK': 93, 'TRANSLATED': 15}
 verdict changes: 0
 sha changes (both have sha): 0
 NEW FAILURES (was OK/TRANSLATED, now fail): []
-=== faults bench vs itoalow base ===
-== round 1 load [4.57, 7.47, 9.98]
-  low   base    wall med/min    94.15/   17.93 cpu med/min    48.33/   40.38 minflt med 1272 min 1267
-  low   lowfutex wall med/min    92.36/   17.70 cpu med/min    46.53/   44.95 minflt med 1271 min 1206
-  high  base    wall med/min   196.25/  108.47 cpu med/min   270.93/  123.31 minflt med 3929 min 3800
-  high  lowfutex wall med/min   189.65/  108.75 cpu med/min   204.27/  122.42 minflt med 4258 min 3797
-  -i    base    wall med/min   189.94/  114.09 cpu med/min   262.67/  124.06 minflt med 3930 min 3700
-  -i    lowfutex wall med/min   189.51/  108.51 cpu med/min   198.79/  113.53 minflt med 4193 min 3896
-  -c    base    wall med/min    85.64/   16.70 cpu med/min   125.89/   48.33 minflt med 1080 min 971
-  -c    lowfutex wall med/min    84.18/   14.37 cpu med/min   192.71/   46.37 minflt med 1077 min 1075
-  -n    base    wall med/min   206.69/  194.31 cpu med/min   456.75/  264.57 minflt med 4354 min 3315
-  -n    lowfutex wall med/min   209.03/  122.31 cpu med/min   526.31/  189.45 minflt med 4143 min 3311
-== round 2 load [5.7, 7.48, 9.9]
-  low   base    wall med/min    91.03/   15.05 cpu med/min    49.31/   43.72 minflt med 1272 min 1269
-  low   lowfutex wall med/min    92.05/   17.25 cpu med/min    48.99/   42.82 minflt med 1272 min 1266
-  high  base    wall med/min   187.74/  103.53 cpu med/min   289.87/  128.03 minflt med 3964 min 3603
-  high  lowfutex wall med/min   121.00/  104.96 cpu med/min   207.18/  134.75 minflt med 4092 min 3630
-  -i    base    wall med/min   188.10/  103.77 cpu med/min   259.35/  134.47 minflt med 3930 min 3697
-  -i    lowfutex wall med/min   124.79/   99.22 cpu med/min   202.47/  114.27 minflt med 4126 min 3764
-  -c    base    wall med/min    14.71/   12.37 cpu med/min    48.93/   46.96 minflt med 1076 min 973
-  -c    lowfutex wall med/min    81.15/   12.72 cpu med/min   183.64/   47.77 minflt med 1077 min 1025
-  -n    base    wall med/min   200.06/  119.23 cpu med/min   396.60/  253.89 minflt med 3830 min 3520
-  -n    lowfutex wall med/min   200.55/  186.87 cpu med/min   556.46/  275.68 minflt med 4243 min 3519
+=== faults bench vs lowfutex base ===
+== round 1 load [12.0, 12.47, 10.77]
+  low   base    wall med/min    17.74/   13.08 cpu med/min    33.25/   29.65 minflt med 1270 min 1268
+  low   scirserial wall med/min    20.32/   12.22 cpu med/min    35.41/   29.15 minflt med 1273 min 1268
+  high  base    wall med/min    58.33/   44.47 cpu med/min   123.32/  105.22 minflt med 4025 min 3665
+  high  scirserial wall med/min    58.44/   48.60 cpu med/min   124.45/  108.63 minflt med 4225 min 3632
+  -i    base    wall med/min    55.16/   42.95 cpu med/min   105.71/   89.92 minflt med 4126 min 4028
+  -i    scirserial wall med/min    49.25/   45.70 cpu med/min   106.44/   94.94 minflt med 4159 min 3762
+  -c    base    wall med/min    17.15/   12.33 cpu med/min    39.64/   36.51 minflt med 1078 min 1022
+  -c    scirserial wall med/min    16.99/   14.46 cpu med/min    39.82/   34.72 minflt med 1078 min 1075
+  -n    base    wall med/min    82.61/   72.54 cpu med/min   174.89/  167.31 minflt med 4249 min 3518
+  -n    scirserial wall med/min    81.03/   66.36 cpu med/min   184.76/  159.83 minflt med 4147 min 3519
+== round 2 load [12.48, 12.57, 10.81]
+  low   base    wall med/min    18.61/   12.47 cpu med/min    32.52/   28.61 minflt med 1272 min 1269
+  low   scirserial wall med/min    18.99/   12.28 cpu med/min    33.60/   28.36 minflt med 1272 min 1268
+  high  base    wall med/min    48.73/   42.88 cpu med/min   116.00/  107.38 minflt med 4158 min 3862
+  high  scirserial wall med/min    51.39/   38.08 cpu med/min   118.57/  101.67 minflt med 4127 min 3829
+  -i    base    wall med/min    46.44/   36.92 cpu med/min   107.02/   92.74 minflt med 4162 min 3762
+  -i    scirserial wall med/min    45.42/   40.14 cpu med/min   104.85/   98.41 minflt med 4060 min 3732
+  -c    base    wall med/min    16.61/   11.51 cpu med/min    40.48/   36.63 minflt med 1078 min 1074
+  -c    scirserial wall med/min    18.28/   13.27 cpu med/min    39.85/   37.55 minflt med 1077 min 973
+  -n    base    wall med/min    74.57/   57.47 cpu med/min   181.78/  168.19 minflt med 4038 min 3620
+  -n    scirserial wall med/min    79.32/   59.28 cpu med/min   183.09/  153.66 minflt med 4138 min 3518
 FAULTS_BENCH_DONE
-/dev/vdb        492G  442G   25G  95% /media/vdb
-6.85 7.61 9.89
-GATE_LOWFUTEX_DONE
+/dev/vdb        492G  446G   21G  96% /media/vdb
+13.13 12.71 10.87
+GATE_SCIRSERIAL_DONE
 GATE_EXIT=0

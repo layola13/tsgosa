@@ -1,20 +1,20 @@
 {
   "model": "jev-1.14.0",
   "answers": {
-    "lowfutex_subset": {
+    "scirserial_subset": {
       "type": "choice",
-      "choice": "C_batch_only",
-      "confidence": 0.35,
+      "choice": "A_cap4_only",
+      "confidence": 0.49,
       "probabilities": {
-        "A_v4_all": 0.17,
-        "B_adaptive_lockfree": 0.23,
-        "C_batch_only": 0.51,
-        "D_adaptive_only": 0.09
+        "A_cap4_only": 0.62,
+        "B_lazy_blk_only": 0.16,
+        "C_cap4_lazy": 0.2,
+        "D_cap5_only": 0.02
       }
     }
   },
   "usage": {
-    "input_tokens": 1346,
+    "input_tokens": 1071,
     "output_tokens": 64
   }
 }

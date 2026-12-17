@@ -1,80 +1,23 @@
-== round 1 load [11.02, 22.77, 26.34]
-  low base         wall med/min   377.63/  181.26 cpu med/q1/min   190.08/   53.94/   50.26 minflt med 1271
-  low v1           wall med/min   404.71/  206.26 cpu med/q1/min   125.39/   52.74/   49.90 minflt med 1268
-  low v2           wall med/min   294.34/  125.91 cpu med/q1/min   123.39/   51.10/   47.66 minflt med 1270
-  low v3           wall med/min   276.04/  118.67 cpu med/q1/min   120.20/   55.87/   49.71 minflt med 1270
-  low bgrep        wall med/min   287.27/  116.96 cpu med/q1/min   105.85/   45.98/   32.73 minflt med 291
-  low base t1      wall med/min   311.28/  197.06 cpu med/q1/min   115.35/  109.23/  106.55 minflt med 298
-  low base t4      wall med/min   195.21/  102.69 cpu med/q1/min   180.12/  112.23/   42.47 minflt med 715
-  low base miss    wall med/min   297.92/  108.42 cpu med/q1/min   189.50/   52.48/   48.34 minflt med 1268
-== round 2 load [10.37, 20.58, 25.39]
-  low base         wall med/min   317.57/  103.84 cpu med/q1/min   190.35/  121.60/   50.59 minflt med 1271
-  low v1           wall med/min   277.95/  122.07 cpu med/q1/min   134.94/   52.02/   46.83 minflt med 1269
-  low v2           wall med/min   381.50/  110.41 cpu med/q1/min   118.50/   50.57/   46.01 minflt med 1271
-  low v3           wall med/min   215.35/  123.90 cpu med/q1/min   141.98/   54.35/   47.33 minflt med 1270
-  low bgrep        wall med/min   278.42/  186.15 cpu med/q1/min   131.58/  106.43/   35.76 minflt med 293
-  low base t1      wall med/min   306.71/  120.28 cpu med/q1/min   180.13/  112.37/   37.67 minflt med 297
-  low base t4      wall med/min   316.56/  115.53 cpu med/q1/min   125.06/   47.77/   42.84 minflt med 716
-  low base miss    wall med/min   472.24/  194.78 cpu med/q1/min   196.67/  121.12/   49.29 minflt med 1267
+== round 1 load (9.90625, 11.16748046875, 10.5185546875)
+  sci-r base miss        wall med/min     8.43/    6.96 cpu med/q1/min    15.49/   14.78/   13.79 minflt med 758
+  sci-r base hit         wall med/min     8.04/    6.05 cpu med/q1/min    16.76/   16.05/   14.00 minflt med 854
+  sci-r v1 miss          wall med/min     7.72/    5.94 cpu med/q1/min    13.98/   13.09/   12.33 minflt med 504
+  sci-r v1 hit           wall med/min     7.48/    6.19 cpu med/q1/min    14.48/   13.78/   13.58 minflt med 593
+  sci-r v2 miss          wall med/min     7.41/    5.48 cpu med/q1/min    12.75/   12.46/   11.77 minflt med 502
+  sci-r v2 hit           wall med/min     7.98/    6.06 cpu med/q1/min    14.46/   13.98/   13.52 minflt med 592
+  sci-r bgrep miss       wall med/min     9.94/    6.40 cpu med/q1/min    15.27/   14.80/   14.50 minflt med 507
+  sci-r bgrep hit        wall med/min    11.84/    8.25 cpu med/q1/min    18.68/   17.72/   16.82 minflt med 585
+  files base             wall med/min     3.29/    2.42 cpu med/q1/min     2.24/    2.18/    2.11 minflt med 149
+  files bgrep            wall med/min     5.54/    3.97 cpu med/q1/min     5.28/    5.14/    4.24 minflt med 291
+== round 2 load (9.90625, 11.16748046875, 10.5185546875)
+  sci-r base miss        wall med/min     9.01/    6.57 cpu med/q1/min    14.80/   13.94/   13.35 minflt med 742
+  sci-r base hit         wall med/min     9.15/    7.02 cpu med/q1/min    17.64/   16.24/   15.51 minflt med 861
+  sci-r v1 miss          wall med/min     6.99/    5.58 cpu med/q1/min    13.30/   12.45/   11.74 minflt med 501
+  sci-r v1 hit           wall med/min     8.79/    6.08 cpu med/q1/min    15.20/   14.28/   13.44 minflt med 592
+  sci-r v2 miss          wall med/min     7.39/    5.72 cpu med/q1/min    12.38/   11.88/   11.67 minflt med 508
+  sci-r v2 hit           wall med/min     8.10/    6.91 cpu med/q1/min    15.42/   14.70/   13.80 minflt med 593
+  sci-r bgrep miss       wall med/min    10.22/    7.46 cpu med/q1/min    16.09/   15.21/   13.60 minflt med 506
+  sci-r bgrep hit        wall med/min    16.46/    7.56 cpu med/q1/min    18.89/   17.22/   15.97 minflt med 592
+  files base             wall med/min     3.06/    2.25 cpu med/q1/min     2.69/    2.30/    2.04 minflt med 148
+  files bgrep            wall med/min     5.06/    3.87 cpu med/q1/min     6.27/    5.83/    5.51 minflt med 303
 PRICE_BENCH_DONE
-==strace-base
-strace: Process 1525039 attached
-strace: Process 1525040 attached
-strace: Process 1525041 attached
-strace: Process 1525042 attached
-strace: Process 1525045 attached
-strace: Process 1525046 attached
-strace: Process 1525043 attached
-strace: Process 1525047 attached
-% time     seconds  usecs/call     calls    errors syscall
------- ----------- ----------- --------- --------- ----------------
- 74.66    4.336772       11323       383           pread64
- 25.34    1.471912        1089      1351       143 futex
------- ----------- ----------- --------- --------- ----------------
-100.00    5.808684        3349      1734       143 total
-==strace-v1
-strace: Process 1525064 attached
-strace: Process 1525065 attached
-strace: Process 1525066 attached
-strace: Process 1525067 attached
-strace: Process 1525068 attached
-strace: Process 1525069 attached
-strace: Process 1525070 attached
-strace: Process 1525071 attached
-% time     seconds  usecs/call     calls    errors syscall
------- ----------- ----------- --------- --------- ----------------
- 70.26    4.247978       11091       383           pread64
- 29.74    1.798232        1620      1110       153 futex
------- ----------- ----------- --------- --------- ----------------
-100.00    6.046210        4049      1493       153 total
-==strace-v2
-strace: Process 1525174 attached
-strace: Process 1525173 attached
-strace: Process 1525172 attached
-strace: Process 1525178 attached
-strace: Process 1525181 attached
-strace: Process 1525182 attached
-strace: Process 1525186 attached
-strace: Process 1525188 attached
-% time     seconds  usecs/call     calls    errors syscall
------- ----------- ----------- --------- --------- ----------------
- 82.60    4.096312       10695       383           pread64
- 17.40    0.863151        1172       736        88 futex
------- ----------- ----------- --------- --------- ----------------
-100.00    4.959463        4432      1119        88 total
-==strace-v3
-strace: Process 1525245 attached
-strace: Process 1525246 attached
-strace: Process 1525247 attached
-strace: Process 1525248 attached
-strace: Process 1525249 attached
-strace: Process 1525250 attached
-strace: Process 1525251 attached
-strace: Process 1525252 attached
-% time     seconds  usecs/call     calls    errors syscall
------- ----------- ----------- --------- --------- ----------------
- 60.25    2.297504        5998       383           pread64
- 39.75    1.515541        2241       676       118 futex
------- ----------- ----------- --------- --------- ----------------
-100.00    3.813045        3600      1059       118 total
-BENCH_ALL_DONE
