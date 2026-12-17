@@ -1,73 +1,53 @@
-== round 1 load [8.83, 9.36, 9.52]
-  high      base    wall med/min    57.43/   49.74 cpu med/q1/min   124.92/  122.48/  111.93 minflt med 4094 min 3765
-  high      v1      wall med/min    60.14/   49.67 cpu med/q1/min   124.05/  119.27/  111.93 minflt med 4722 min 4026
-  high      v2      wall med/min    62.57/   44.41 cpu med/q1/min   119.62/  114.46/  108.65 minflt med 3135 min 2641
-  high      v3      wall med/min    56.96/   42.14 cpu med/q1/min   122.91/  117.07/  110.16 minflt med 4119 min 3829
-  high      bgrep   wall med/min    72.77/   54.07 cpu med/q1/min    98.95/   57.74/   48.63 minflt med 1200 min 318
-  highmiss  base    wall med/min    29.43/   19.79 cpu med/q1/min    53.98/   49.34/   46.65 minflt med 1268 min 1265
-  highmiss  v1      wall med/min    32.18/   17.99 cpu med/q1/min    54.67/   51.12/   46.04 minflt med 1266 min 1263
-  highmiss  v2      wall med/min    30.23/   24.07 cpu med/q1/min    54.52/   51.37/   48.74 minflt med 1267 min 1264
-  highmiss  v3      wall med/min    28.08/   23.03 cpu med/q1/min    53.70/   49.39/   48.72 minflt med 1267 min 1263
-  highmiss  bgrep   wall med/min    23.65/   15.99 cpu med/q1/min    40.76/   37.21/   33.09 minflt med 570 min 276
-  -i        base    wall med/min    61.86/   47.67 cpu med/q1/min   118.79/  106.14/  103.30 minflt med 4256 min 3830
-  -i        v1      wall med/min    68.49/   52.80 cpu med/q1/min   119.11/  112.64/  105.32 minflt med 4589 min 4158
-  -i        v2      wall med/min    66.54/   48.78 cpu med/q1/min   114.08/  108.38/   94.60 minflt med 2905 min 2610
-  -i        v3      wall med/min    64.87/   43.78 cpu med/q1/min   115.40/  110.09/  101.65 minflt med 3960 min 3571
-  -i        bgrep   wall med/min   105.66/   82.49 cpu med/q1/min    80.63/   76.76/   70.24 minflt med 321 min 319
-  -c        base    wall med/min    24.23/   19.79 cpu med/q1/min    47.23/   46.37/   44.38 minflt med 1078 min 1075
-  -c        v1      wall med/min    22.59/   16.13 cpu med/q1/min    47.85/   46.37/   44.58 minflt med 1076 min 1073
-  -c        v2      wall med/min    23.52/   16.43 cpu med/q1/min    46.59/   45.34/   43.39 minflt med 1077 min 1074
-  -c        v3      wall med/min    23.96/   17.68 cpu med/q1/min    45.39/   44.41/   42.57 minflt med 1077 min 1074
-  -c        bgrep   wall med/min    29.43/   20.26 cpu med/q1/min    45.06/   43.74/   37.84 minflt med 704 min 277
-  -n        base    wall med/min   103.82/   88.92 cpu med/q1/min   187.91/  182.74/  176.00 minflt med 4038 min 3412
-  -n        v1      wall med/min   103.66/   79.57 cpu med/q1/min   186.95/  176.06/  167.63 minflt med 4138 min 3413
-  -n        v2      wall med/min   103.57/   81.93 cpu med/q1/min   183.37/  179.16/  176.10 minflt med 3827 min 3207
-  -n        v3      wall med/min   106.08/   77.35 cpu med/q1/min   191.26/  179.74/  170.06 minflt med 3832 min 3310
-  -n        bgrep   wall med/min   111.97/   78.49 cpu med/q1/min   134.27/   82.70/   75.80 minflt med 1167 min 320
-  low       base    wall med/min    36.40/   24.57 cpu med/q1/min    48.87/   46.18/   43.77 minflt med 1271 min 1268
-  low       v1      wall med/min    34.67/   27.07 cpu med/q1/min    48.68/   44.03/   42.60 minflt med 1270 min 1268
-  low       v2      wall med/min    34.27/   23.18 cpu med/q1/min    48.27/   44.05/   40.96 minflt med 1272 min 1268
-  low       v3      wall med/min    36.13/   22.54 cpu med/q1/min    47.30/   44.15/   42.04 minflt med 1271 min 1269
-  low       bgrep   wall med/min    33.68/   21.47 cpu med/q1/min    39.40/   38.20/   30.65 minflt med 552 min 293
-  empty     base    wall med/min     2.66/    1.61 cpu med/q1/min     1.71/    1.43/    1.36 minflt med 135 min 133
-  empty     v1      wall med/min     2.45/    1.82 cpu med/q1/min     1.71/    1.47/    1.42 minflt med 133 min 132
-  empty     v2      wall med/min     2.21/    1.56 cpu med/q1/min     1.57/    1.45/    1.36 minflt med 134 min 133
-  empty     v3      wall med/min     2.48/    1.55 cpu med/q1/min     1.56/    1.42/    1.28 minflt med 133 min 132
-  empty     bgrep   wall med/min     3.15/    2.35 cpu med/q1/min     2.36/    2.26/    2.02 minflt med 196 min 194
-== round 2 load [10.62, 9.74, 9.64]
-  high      base    wall med/min    75.80/   53.43 cpu med/q1/min   124.90/  118.08/  113.95 minflt med 4095 min 3860
-  high      v1      wall med/min    71.93/   61.32 cpu med/q1/min   122.26/  118.98/  111.47 minflt med 4752 min 4192
-  high      v2      wall med/min    63.45/   45.09 cpu med/q1/min   117.72/  116.04/  111.11 minflt med 3070 min 2677
-  high      v3      wall med/min    62.89/   45.81 cpu med/q1/min   121.17/  116.00/  111.84 minflt med 4248 min 3925
-  high      bgrep   wall med/min    82.97/   58.19 cpu med/q1/min    99.85/   55.02/   51.09 minflt med 1290 min 318
-  highmiss  base    wall med/min    31.03/   22.16 cpu med/q1/min    52.21/   50.00/   44.88 minflt med 1267 min 1265
-  highmiss  v1      wall med/min    31.06/   23.55 cpu med/q1/min    52.23/   49.61/   45.78 minflt med 1266 min 1264
-  highmiss  v2      wall med/min    34.37/   24.07 cpu med/q1/min    54.26/   50.18/   48.16 minflt med 1268 min 1265
-  highmiss  v3      wall med/min    34.91/   19.71 cpu med/q1/min    54.35/   48.51/   45.45 minflt med 1267 min 1264
-  highmiss  bgrep   wall med/min    27.60/   18.73 cpu med/q1/min    39.75/   38.45/   29.07 minflt med 505 min 277
-  -i        base    wall med/min    68.16/   45.45 cpu med/q1/min   121.16/  115.25/  105.89 minflt med 4195 min 3665
-  -i        v1      wall med/min    64.14/   47.47 cpu med/q1/min   117.24/  114.51/  107.13 minflt med 4820 min 4127
-  -i        v2      wall med/min    64.32/   44.28 cpu med/q1/min   111.90/  107.07/  101.44 minflt med 2973 min 2640
-  -i        v3      wall med/min    56.38/   43.00 cpu med/q1/min   117.03/  112.59/  105.16 minflt med 4150 min 3795
-  -i        bgrep   wall med/min    95.39/   62.89 cpu med/q1/min   122.61/   80.80/   70.02 minflt med 1373 min 320
-  -c        base    wall med/min    17.78/   13.71 cpu med/q1/min    46.06/   45.01/   43.24 minflt med 1077 min 1074
-  -c        v1      wall med/min    16.28/   12.94 cpu med/q1/min    45.20/   43.55/   43.40 minflt med 1077 min 1073
-  -c        v2      wall med/min    19.04/   15.54 cpu med/q1/min    48.21/   47.29/   42.97 minflt med 1076 min 809
-  -c        v3      wall med/min    18.51/   15.61 cpu med/q1/min    48.09/   46.73/   45.56 minflt med 1078 min 1072
-  -c        bgrep   wall med/min    22.46/   17.65 cpu med/q1/min    44.76/   43.15/   35.10 minflt med 705 min 277
-  -n        base    wall med/min    89.41/   71.92 cpu med/q1/min   185.42/  179.67/  171.15 minflt med 4036 min 3310
-  -n        v1      wall med/min    87.19/   68.68 cpu med/q1/min   182.80/  177.69/  166.65 minflt med 4037 min 3411
-  -n        v2      wall med/min    85.81/   73.02 cpu med/q1/min   181.69/  177.27/  167.11 minflt med 4036 min 3311
-  -n        v3      wall med/min    88.89/   70.64 cpu med/q1/min   183.35/  177.96/  172.10 minflt med 4040 min 3209
-  -n        bgrep   wall med/min    92.63/   62.03 cpu med/q1/min   136.94/  126.25/   75.86 minflt med 1178 min 320
-  low       base    wall med/min    33.81/   23.28 cpu med/q1/min    47.85/   45.52/   43.36 minflt med 1271 min 1267
-  low       v1      wall med/min    29.57/   23.26 cpu med/q1/min    47.65/   44.60/   42.34 minflt med 1269 min 1265
-  low       v2      wall med/min    29.45/   24.56 cpu med/q1/min    47.51/   45.68/   44.77 minflt med 1271 min 1269
-  low       v3      wall med/min    30.03/   21.43 cpu med/q1/min    46.97/   44.87/   43.35 minflt med 1270 min 1266
-  low       bgrep   wall med/min    33.74/   21.78 cpu med/q1/min    39.00/   33.98/   32.29 minflt med 550 min 291
-  empty     base    wall med/min     2.26/    1.81 cpu med/q1/min     1.85/    1.62/    1.47 minflt med 135 min 133
-  empty     v1      wall med/min     2.57/    1.88 cpu med/q1/min     1.75/    1.63/    1.58 minflt med 134 min 132
-  empty     v2      wall med/min     2.61/    1.70 cpu med/q1/min     1.87/    1.67/    1.45 minflt med 135 min 134
-  empty     v3      wall med/min     2.55/    2.02 cpu med/q1/min     1.94/    1.87/    1.63 minflt med 134 min 132
-  empty     bgrep   wall med/min     3.12/    2.59 cpu med/q1/min     2.53/    2.41/    2.08 minflt med 197 min 194
-PRICE_BENCH_DONE
+== round 1 load [5.25, 5.67, 6.2]
+  low   base    wall med/min    17.94/   14.91 cpu med/min    45.56/   43.02 minflt med 1271 min 1268
+  low   v1      wall med/min    20.60/   10.87 cpu med/min    42.14/   38.01 minflt med 993 min 989
+  low   v2      wall med/min    23.83/   19.20 cpu med/min    44.54/   41.66 minflt med 1130 min 1128
+  low   v3      wall med/min    17.70/   11.89 cpu med/min    40.97/   38.15 minflt med 993 min 990
+  low   bgrep   wall med/min    22.45/   13.31 cpu med/min    38.58/   32.03 minflt med 550 min 293
+  high  base    wall med/min    46.84/   35.91 cpu med/min   122.17/  111.55 minflt med 2940 min 2642
+  high  v1      wall med/min    36.80/   26.17 cpu med/min   111.84/  102.52 minflt med 2268 min 2201
+  high  v2      wall med/min    42.67/   33.84 cpu med/min   119.01/  100.24 minflt med 2669 min 2375
+  high  v3      wall med/min    39.28/   32.32 cpu med/min   110.37/  104.98 minflt med 3027 min 2960
+  high  bgrep   wall med/min    57.67/   43.52 cpu med/min   103.46/   96.04 minflt med 1232 min 1168
+  -i    base    wall med/min    48.29/   33.79 cpu med/min   112.18/   96.13 minflt med 2939 min 2641
+  -i    v1      wall med/min    37.67/   26.58 cpu med/min   101.25/   90.72 minflt med 2235 min 2169
+  -i    v2      wall med/min    41.22/   28.68 cpu med/min   107.83/   93.29 minflt med 2934 min 2437
+  -i    v3      wall med/min    39.62/   29.07 cpu med/min   107.37/   95.58 minflt med 3027 min 2991
+  -i    bgrep   wall med/min    59.33/   44.42 cpu med/min   126.47/   73.78 minflt med 1214 min 321
+  -c    base    wall med/min    15.73/   12.29 cpu med/min    46.16/   44.65 minflt med 1078 min 1074
+  -c    v1      wall med/min    15.78/   11.60 cpu med/min    46.68/   43.75 minflt med 832 min 830
+  -c    v2      wall med/min    14.71/   12.46 cpu med/min    46.71/   43.87 minflt med 954 min 847
+  -c    v3      wall med/min    15.67/   12.56 cpu med/min    47.19/   43.46 minflt med 833 min 831
+  -c    bgrep   wall med/min    19.32/   14.71 cpu med/min    48.65/   43.78 minflt med 704 min 638
+  -n    base    wall med/min    67.06/   47.68 cpu med/min   187.65/  163.46 minflt med 4038 min 3618
+  -n    v1      wall med/min    63.70/   56.72 cpu med/min   182.75/  164.59 minflt med 3830 min 3313
+  -n    v2      wall med/min    62.99/   53.08 cpu med/min   188.08/  171.34 minflt med 4039 min 3624
+  -n    v3      wall med/min    70.91/   58.14 cpu med/min   192.34/  178.97 minflt med 3725 min 3412
+  -n    bgrep   wall med/min    62.85/   45.01 cpu med/min   135.80/  109.68 minflt med 1146 min 1004
+== round 2 load [5.72, 5.75, 6.21]
+  low   base    wall med/min    18.88/   12.27 cpu med/min    45.22/   38.90 minflt med 1270 min 1267
+  low   v1      wall med/min    16.87/   12.28 cpu med/min    41.09/   37.45 minflt med 992 min 989
+  low   v2      wall med/min    16.94/   12.28 cpu med/min    41.83/   38.94 minflt med 1131 min 1127
+  low   v3      wall med/min    15.76/    9.91 cpu med/min    39.17/   35.05 minflt med 994 min 990
+  low   bgrep   wall med/min    16.23/   12.16 cpu med/min    36.76/   33.03 minflt med 551 min 294
+  high  base    wall med/min    48.92/   31.92 cpu med/min   128.66/   95.32 minflt med 3039 min 2642
+  high  v1      wall med/min    42.22/   28.81 cpu med/min   114.35/  103.62 minflt med 2236 min 2168
+  high  v2      wall med/min    44.47/   35.35 cpu med/min   119.79/  109.37 minflt med 2471 min 2437
+  high  v3      wall med/min    43.07/   32.57 cpu med/min   120.29/  106.05 minflt med 3027 min 2960
+  high  bgrep   wall med/min    59.37/   34.73 cpu med/min   110.89/   53.79 minflt med 1242 min 317
+  -i    base    wall med/min    30.72/   23.72 cpu med/min   100.27/   92.36 minflt med 2675 min 2609
+  -i    v1      wall med/min    30.29/   22.73 cpu med/min   101.98/   88.13 minflt med 2234 min 2168
+  -i    v2      wall med/min    33.64/   26.12 cpu med/min   102.26/   86.34 minflt med 2472 min 2438
+  -i    v3      wall med/min    28.45/   22.09 cpu med/min    97.57/   91.82 minflt med 2993 min 2365
+  -i    bgrep   wall med/min    58.40/   49.55 cpu med/min   127.67/   71.81 minflt med 1202 min 322
+  -c    base    wall med/min    12.35/   10.62 cpu med/min    47.21/   43.96 minflt med 1078 min 1074
+  -c    v1      wall med/min    12.81/   10.59 cpu med/min    46.13/   42.52 minflt med 831 min 829
+  -c    v2      wall med/min    14.05/   10.17 cpu med/min    46.96/   43.21 minflt med 955 min 951
+  -c    v3      wall med/min    12.24/   10.20 cpu med/min    45.40/   41.96 minflt med 831 min 828
+  -c    bgrep   wall med/min    17.46/   14.37 cpu med/min    47.68/   42.61 minflt med 705 min 702
+  -n    base    wall med/min    57.42/   46.53 cpu med/min   185.71/  170.92 minflt med 3832 min 3415
+  -n    v1      wall med/min    64.72/   47.18 cpu med/min   189.35/  170.84 minflt med 3728 min 3308
+  -n    v2      wall med/min    66.33/   49.24 cpu med/min   190.11/  175.95 minflt med 4143 min 3413
+  -n    v3      wall med/min    58.30/   46.80 cpu med/min   186.33/  166.24 minflt med 3926 min 3521
+  -n    bgrep   wall med/min    61.95/   44.51 cpu med/min   139.08/   95.51 minflt med 1035 min 323
+FAULTS_BENCH_DONE

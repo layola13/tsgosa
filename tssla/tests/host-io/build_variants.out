@@ -1,15 +1,15 @@
-== build v1 load 8.50 9.10 9.45
-v1 71e26e52d1060f70ce7dc94b6c07e870fe76ecb09a34f76b7fba213fc95800ae
+== build v1 load 4.77 5.83 6.31
+v1 6e018b8b705cb1974f3ad4f0d22cfd91a4e52e9c24240b00b85143d04cd19ae4
 fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727856 Dec 17 08:31 sagrep-v1
-== build v2 load 10.06 9.45 9.55
-v2 9340fb42b0313ddc5cd02dd52af0ef94872ce466ed1f84bf013e7060080bb08e
+-rwxr-xr-x 1 root root 727792 Dec 17 09:22 sagrep-v1
+== build v2 load 5.40 5.86 6.31
+v2 63ebbf1120bfb910dcc6cc7a05e15143d12f1013498138d15db9d88355506574
 fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727744 Dec 17 08:32 sagrep-v2
-== build v3 load 10.14 9.56 9.58
-v3 635c2a516ce63ea2a735f708dd96fca80da9e2bdee128d065167ad9977af569b
+-rwxr-xr-x 1 root root 727792 Dec 17 09:23 sagrep-v2
+== build v3 load 5.19 5.77 6.26
+v3 7259c4980a90c919b283de4d316e4cfde2a403182935d117c901544d195cfebc
 fn-size-guard: warning: function 'f_sagrep_main' has 3266 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
--rwxr-xr-x 1 root root 727848 Dec 17 08:32 sagrep-v3
+-rwxr-xr-x 1 root root 727792 Dec 17 09:23 sagrep-v3
 == md5 spot vs base
 args: -r -F needle-xyz /media/vdb/beacon-work/sci/src
 d41d8cd98f00b204e9800998ecf8427e  -
@@ -51,4 +51,9 @@ b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
 b8c33f26e7c4c02cf68e98618bf82195  -
+args: -F needle-zzz-absent low.txt
+d41d8cd98f00b204e9800998ecf8427e  -
+d41d8cd98f00b204e9800998ecf8427e  -
+d41d8cd98f00b204e9800998ecf8427e  -
+d41d8cd98f00b204e9800998ecf8427e  -
 BUILD_VARIANTS_DONE

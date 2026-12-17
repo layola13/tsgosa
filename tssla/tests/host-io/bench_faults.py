@@ -1,5 +1,5 @@
-import os, resource, statistics, subprocess, time
-os.chdir("/media/vdb/sunny/sagrep-highresid")
+import os, resource, statistics, subprocess, sys, time
+os.chdir("/media/vdb/sunny/sagrep-lowresid")
 P = "needle-xyz"
 def run(cmd):
     e = dict(os.environ, LC_ALL="C")
@@ -17,13 +17,15 @@ cells = {
  "-c":   ["-F", "-c", "--", P, "corpus/high.txt"],
  "-n":   ["-n", "-F", "--", P, "corpus/high.txt"],
 }
+names = sys.argv[1:] or ["base", "lowresid"]
 for rnd in range(2):
     print(f"== round {rnd+1} load {[round(x,2) for x in os.getloadavg()]}", flush=True)
     for label, args in cells.items():
-        data = {"base": [], "highresid": []}
+        data = {k: [] for k in names}
         for i in range(18):
-            for k in ("base", "highresid"):
-                v = run([f"./sagrep-{k}"] + args)
+            for k in names:
+                b = "./bgrep" if k == "bgrep" else f"./sagrep-{k}"
+                v = run([b] + args)
                 if i >= 3: data[k].append(v)
         for k, vs in data.items():
             med = [statistics.median([v[j] for v in vs]) for j in range(3)]

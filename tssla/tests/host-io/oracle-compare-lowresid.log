@@ -1,0 +1,6 @@
+items: 169  missing-lowresid: []  missing-highresid: []
+verdict counts highresid: {'REJECT': 61, 'OK': 93, 'TRANSLATED': 15}
+verdict counts lowresid: {'REJECT': 61, 'OK': 93, 'TRANSLATED': 15}
+verdict changes: 0
+sha changes (both have sha): 0
+NEW FAILURES (was OK/TRANSLATED, now fail): []

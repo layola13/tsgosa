@@ -27541,12 +27541,12 @@ L_NWOK:
     !nwpos
     nw0u = bitcast nw0 as u64
     !nw0
-    over8 = ugt nw0u, 8
+    over8 = ugt nw0u, 6
     br over8 -> L_NW8, L_NWKEEP
 L_NW8:
     !over8
     !nw0u
-    nw = add 8, 0
+    nw = add 6, 0
     jmp L_NSDONE0
 L_NWKEEP:
     !over8

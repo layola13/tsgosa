@@ -1,23 +1,23 @@
-gate start 08:42:39 load 5.84 6.60 8.22
+gate start 09:28:13 load 4.34 5.14 5.87
 === nameset PAR4 ===
-list nameset.list tag=highresid-nameset done
+list nameset.list tag=lowresid-nameset done
 === nameset ===
      63 OK
       3 REJECT
 any-destructure-rest REJECT REJECT UNSUPPORTED_ANY_ESCAPE binary + on any/unknown (6-7)
 tail-fn REJECT REJECT UNSUPPORTED_CALL_TARGET calling a opt value
 x10-union-elem REJECT REJECT UNSUPPORTED_ANY_ESCAPE union value into num type without a tag check (6-7)
-F1 OK tr=0 11s
-F3 OK tr=0 21s
-F4 OK tr=0 30s
+F1 OK tr=0 12s
+F3 OK tr=0 22s
+F4 OK tr=0 33s
 F4-async REJECT tr=3 0s
 001 REJECT tr=3 0s
 R01 REJECT tr=3 0s
-R02 REJECT tr=3 0s
+R02 REJECT tr=3 1s
 R03 REJECT tr=3 0s
 R04 REJECT tr=3 0s
 R05 REJECT tr=3 0s
-R06 REJECT tr=3 1s
+R06 REJECT tr=3 0s
 R07 REJECT tr=3 0s
 R08 REJECT tr=3 0s
 prim tr rc=0
@@ -26,51 +26,51 @@ prim run rc=0
 prim sha=ab8da104af7953f0b1006c47d6152c1f9173fc31204c1f38feae59b01f094281
 === gate0 ===
 001	neg	3	REJECT UNSUPPORTED_BIGINT bigint type (6-1b)	-	-	-	REJECT	0
-F1	gate0	0	-	78126d0ec1c29c0a869ba66e689cf98f6d1e3f6be03799a604254b801d397b9f	0	0	OK	11
-F3	gate0	0	-	9282bae1ef57ebe9611a65f18ee971a2ac7b900faff75a41087a4a99c84b0394	0	0	OK	21
+F1	gate0	0	-	78126d0ec1c29c0a869ba66e689cf98f6d1e3f6be03799a604254b801d397b9f	0	0	OK	12
+F3	gate0	0	-	9282bae1ef57ebe9611a65f18ee971a2ac7b900faff75a41087a4a99c84b0394	0	0	OK	22
 F4-async	gate0	3	REJECT UNSUPPORTED_ASYNC async function (B class: executor lowering not in batch 1)	-	-	-	REJECT	0
-F4	gate0	0	-	7412ef66e5dae40c6ff9c549e62aab82f3e8af1f6a2f20facfa1154eef50e76e	0	0	OK	30
+F4	gate0	0	-	7412ef66e5dae40c6ff9c549e62aab82f3e8af1f6a2f20facfa1154eef50e76e	0	0	OK	33
 R01	neg	3	REJECT UNSUPPORTED_EVAL eval()	-	-	-	REJECT	0
-R02	neg	3	REJECT UNSUPPORTED_DYNAMIC_EXEC new Function()	-	-	-	REJECT	0
+R02	neg	3	REJECT UNSUPPORTED_DYNAMIC_EXEC new Function()	-	-	-	REJECT	1
 R03	neg	3	REJECT UNSUPPORTED_WITH_STATEMENT with statement	-	-	-	REJECT	0
 R04	neg	3	REJECT UNSUPPORTED_REFLECT_META new Proxy()	-	-	-	REJECT	0
 R05	neg	3	REJECT UNSUPPORTED_PROTO_MUTATION prototype mutation	-	-	-	REJECT	0
-R06	neg	3	REJECT UNSUPPORTED_MIXIN_REFLECTION class extends non-class value (mixin)	-	-	-	REJECT	1
+R06	neg	3	REJECT UNSUPPORTED_MIXIN_REFLECTION class extends non-class value (mixin)	-	-	-	REJECT	0
 R07	neg	3	REJECT UNSUPPORTED_ANY_ESCAPE binary + on any/unknown (6-7)	-	-	-	REJECT	0
 R08	neg	3	REJECT UNSUPPORTED_PROTO_MUTATION __proto__ key in object literal	-	-	-	REJECT	0
-=== oracle 169 PAR4 08:48:14 load 4.45 6.03 7.59 ===
+=== oracle 169 PAR4 09:34:08 load 7.72 7.05 6.57 ===
 oracle run rc=0
 oracle compare rc=0
-items: 169  missing-highresid: []  missing-scirserial: []
-verdict counts scirserial: {'REJECT': 61, 'OK': 93, 'TRANSLATED': 15}
+items: 169  missing-lowresid: []  missing-highresid: []
 verdict counts highresid: {'REJECT': 61, 'OK': 93, 'TRANSLATED': 15}
+verdict counts lowresid: {'REJECT': 61, 'OK': 93, 'TRANSLATED': 15}
 verdict changes: 0
 sha changes (both have sha): 0
 NEW FAILURES (was OK/TRANSLATED, now fail): []
-=== faults bench vs scirserial base ===
-== round 1 load [8.17, 8.16, 7.85]
-  low   base    wall med/min    23.76/   16.01 cpu med/min    47.73/   43.98 minflt med 1270 min 1267
-  low   highresid wall med/min    22.46/   17.75 cpu med/min    50.07/   42.82 minflt med 1271 min 1267
-  high  base    wall med/min    49.21/   36.34 cpu med/min   127.61/  116.94 minflt med 4062 min 3434
-  high  highresid wall med/min    44.15/   38.34 cpu med/min   119.36/  109.52 minflt med 2742 min 2641
-  -i    base    wall med/min    42.13/   30.51 cpu med/min   110.97/  100.46 minflt med 3928 min 3698
-  -i    highresid wall med/min    38.86/   30.03 cpu med/min   103.89/   95.29 minflt med 2709 min 2608
-  -c    base    wall med/min    15.55/   12.65 cpu med/min    47.33/   42.37 minflt med 1077 min 1023
-  -c    highresid wall med/min    15.28/   12.29 cpu med/min    47.50/   44.26 minflt med 1076 min 1024
-  -n    base    wall med/min    74.94/   56.64 cpu med/min   189.22/  179.20 minflt med 4250 min 3309
-  -n    highresid wall med/min    75.52/   58.61 cpu med/min   186.80/  172.72 minflt med 4037 min 3311
-== round 2 load [8.32, 8.19, 7.86]
-  low   base    wall med/min    28.10/   18.50 cpu med/min    45.01/   42.53 minflt med 1271 min 1268
-  low   highresid wall med/min    33.78/   18.81 cpu med/min    45.06/   41.36 minflt med 1271 min 1268
-  high  base    wall med/min    67.67/   60.28 cpu med/min   122.84/  109.58 minflt med 4257 min 3997
-  high  highresid wall med/min    73.08/   56.30 cpu med/min   115.72/  109.96 minflt med 3267 min 2607
-  -i    base    wall med/min    63.06/   46.93 cpu med/min   112.42/  100.61 minflt med 4228 min 3829
-  -i    highresid wall med/min    58.54/   48.33 cpu med/min   109.72/   98.01 minflt med 3301 min 2675
-  -c    base    wall med/min    20.89/   17.23 cpu med/min    46.36/   43.30 minflt med 1076 min 1024
-  -c    highresid wall med/min    21.64/   16.46 cpu med/min    46.78/   43.49 minflt med 1078 min 1074
-  -n    base    wall med/min    82.39/   69.01 cpu med/min   176.71/  171.37 minflt med 4037 min 3312
-  -n    highresid wall med/min    94.64/   67.25 cpu med/min   185.04/  175.13 minflt med 4043 min 3412
+=== faults bench vs lowresid base ===
+== round 1 load [9.05, 9.34, 8.16]
+  low   base    wall med/min    16.87/   10.62 cpu med/min    35.11/   31.47 minflt med 1270 min 1267
+  low   lowresid wall med/min    12.00/    9.13 cpu med/min    31.53/   29.43 minflt med 992 min 989
+  high  base    wall med/min    36.24/   30.98 cpu med/min   113.52/   93.64 minflt med 2707 min 2608
+  high  lowresid wall med/min    32.33/   20.25 cpu med/min   105.27/   88.89 minflt med 2235 min 2201
+  -i    base    wall med/min    34.69/   25.30 cpu med/min    99.04/   87.39 minflt med 2676 min 2643
+  -i    lowresid wall med/min    31.77/   20.16 cpu med/min    92.38/   75.81 minflt med 2233 min 2200
+  -c    base    wall med/min    11.11/   10.32 cpu med/min    37.64/   35.31 minflt med 1078 min 1026
+  -c    lowresid wall med/min    11.53/    9.05 cpu med/min    35.75/   34.12 minflt med 832 min 829
+  -n    base    wall med/min    61.32/   46.93 cpu med/min   178.47/  160.36 minflt med 3827 min 3516
+  -n    lowresid wall med/min    56.85/   47.06 cpu med/min   176.35/  164.78 minflt med 3827 min 3309
+== round 2 load [9.52, 9.44, 8.19]
+  low   base    wall med/min    18.35/   14.08 cpu med/min    39.18/   33.67 minflt med 1272 min 1268
+  low   lowresid wall med/min    14.72/    9.52 cpu med/min    34.17/   30.46 minflt med 994 min 991
+  high  base    wall med/min    36.89/   27.17 cpu med/min   115.00/   94.06 minflt med 2708 min 2608
+  high  lowresid wall med/min    32.15/   23.97 cpu med/min   103.12/   89.04 minflt med 2235 min 2169
+  -i    base    wall med/min    32.89/   26.89 cpu med/min    96.78/   84.39 minflt med 2806 min 2610
+  -i    lowresid wall med/min    30.61/   20.63 cpu med/min    93.17/   79.46 minflt med 2267 min 2134
+  -c    base    wall med/min    11.19/    9.50 cpu med/min    35.99/   32.96 minflt med 1078 min 971
+  -c    lowresid wall med/min    10.31/    9.23 cpu med/min    35.03/   33.07 minflt med 833 min 829
+  -n    base    wall med/min    59.45/   46.36 cpu med/min   172.18/  147.74 minflt med 3829 min 3310
+  -n    lowresid wall med/min    52.91/   45.13 cpu med/min   172.41/  156.20 minflt med 3828 min 3206
 FAULTS_BENCH_DONE
-/dev/vdb        492G  446G   21G  96% /media/vdb
-9.21 8.38 7.92
-GATE_SCIRSERIAL_DONE
+/dev/vdb        492G  439G   28G  95% /media/vdb
+9.08 9.35 8.17
+GATE_LOWRESID_DONE
